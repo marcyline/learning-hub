@@ -1,6 +1,9 @@
 /* ==========================================================
-   学习平台 · 应用逻辑
-   纯前端 · 数据存于浏览器 localStorage
+   学习平台 · 应用逻辑（v3 清单模式）
+   ----------------------------------------------------------
+   核心变化：不再以时长衡量，改为「完成项」——
+   在清单上打勾 = 一次学习记录；所有统计都按项数计算。
+   数据仍存于浏览器 localStorage。
    ========================================================== */
 (function () {
   'use strict';
@@ -39,19 +42,8 @@
   };
   const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
-  function fmtDur(min) {
-    min = Math.round(min || 0);
-    if (min < 60) return min + ' 分钟';
-    const h = Math.floor(min / 60);
-    const m = min % 60;
-    return m ? h + ' 小时 ' + m + ' 分' : h + ' 小时';
-  }
-  function fmtClock(sec) {
-    sec = Math.max(0, Math.round(sec));
-    const m = Math.floor(sec / 60);
-    const s = sec % 60;
-    return pad(m) + ':' + pad(s);
-  }
+  const fmtCount = (n) => (n || 0) + ' 项';
+
   function dateLabel(d) {
     const x = d || new Date();
     return x.getFullYear() + '年' + (x.getMonth() + 1) + '月' + x.getDate() + '日 · ' + WEEK_CN[x.getDay()];
@@ -69,9 +61,19 @@
     if (h < 18) return '下午好';
     return '晚上好';
   }
+  function timeAgo(ts) {
+    const diff = Date.now() - ts;
+    if (diff < 3600000) return '刚刚';
+    const day = Math.floor(diff / 86400000);
+    if (day < 1) return '今天';
+    if (day === 1) return '昨天';
+    if (day < 30) return day + ' 天前';
+    return Math.floor(day / 30) + ' 个月前';
+  }
 
   /* ============================ 状态 ============================ */
   const STORE_KEY = 'studyhub.state.v2';
+  const VERSION = 3;
 
   function seedState() {
     const subjects = STUDY_SEED.subjects.map((s) => ({
@@ -87,150 +89,18 @@
       })),
     }));
     return {
-      version: 2,
-      profile: { name: '同学', dailyGoal: 90 },
+      version: VERSION,
+      profile: { name: '同学', dailyGoalItems: 3 },
       subjects: subjects,
+      checks: [],
       sessions: [],
       createdAt: Date.now(),
     };
   }
 
-  function loadState() {
-    try {
-      const raw = localStorage.getItem(STORE_KEY);
-      if (!raw) return seedState();
-      const s = JSON.parse(raw);
-      if (!s || !Array.isArray(s.subjects) || !s.subjects.length) return seedState();
-      s.profile = Object.assign({ name: '同学', dailyGoal: 90 }, s.profile || {});
-      s.profile.dailyGoal = clamp(Math.round(+s.profile.dailyGoal || 90), 10, 720);
-      s.sessions = Array.isArray(s.sessions)
-        ? s.sessions.filter((x) => x && x.date && +x.minutes > 0).map((x) => Object.assign({ topicIds: [] }, x))
-        : [];
-      s.subjects.forEach((sub) => {
-        sub.modules = Array.isArray(sub.modules) ? sub.modules : [];
-        sub.modules.forEach((m) => {
-          m.topics = Array.isArray(m.topics) ? m.topics : [];
-        });
-      });
-      return s;
-    } catch (e) {
-      return seedState();
-    }
-  }
-
-  let state = loadState();
-  let DEMO = false;
-
-  /* 演示数据：仅用于预览效果（?demo=1），不会写入本地存储 */
-  function demoState() {
-    const s = seedState();
-    let seed = 20261204;
-    const rnd = function () {
-      seed = (seed * 1103515245 + 12345) % 2147483648;
-      return seed / 2147483648;
-    };
-
-    s.subjects.forEach(function (sub, si) {
-      const ts = allTopics(sub);
-      const ratio = [0.62, 0.48, 0.35][si] || 0.4;
-      ts.forEach(function (t, i) {
-        t.done = i < Math.floor(ts.length * ratio);
-      });
-    });
-
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
-    const notes = [
-      '把推导重新写了一遍，顺手补了笔记',
-      '这部分和之前学的连上了',
-      '有点卡，回头再看一遍',
-      '做了 5 道例题，正确率还行',
-      '看视频 + 读教材，效率不错',
-      '',
-    ];
-
-    for (let d = 44; d >= 0; d--) {
-      const date = addDays(today, -d);
-      const key = dk(date);
-      if (date.getDay() === 0 && d > 2) continue;
-      if (rnd() < 0.15) continue;
-      const n = 1 + Math.floor(rnd() * 3);
-      for (let i = 0; i < n; i++) {
-        const sub = s.subjects[Math.floor(rnd() * s.subjects.length)];
-        const pool = allTopics(sub).filter(function (t) {
-          return t.done;
-        });
-        s.sessions.push({
-          id: uid() + '-' + d + '-' + i,
-          date: key,
-          subjectId: sub.id,
-          topicIds: pool.length ? [pool[Math.floor(rnd() * pool.length)].id] : [],
-          minutes: [25, 30, 45, 50, 60, 90][Math.floor(rnd() * 6)],
-          note: rnd() < 0.45 ? notes[Math.floor(rnd() * notes.length)] : '',
-          createdAt: date.getTime() + 9 * 3600e3 + i * 3600e3,
-        });
-      }
-    }
-    return s;
-  }
-
-  function save() {
-    if (DEMO) return;
-    try {
-      localStorage.setItem(STORE_KEY, JSON.stringify(state));
-    } catch (e) {
-      toast('保存失败：浏览器存储不可用');
-    }
-  }
-
-  /* ============================ 选择器 ============================ */
-  const subjectById = (id) => state.subjects.filter((s) => s.id === id)[0];
-  const allTopics = (s) => s.modules.reduce((a, m) => a.concat(m.topics), []);
-  const subjStat = (s) => {
-    const t = allTopics(s);
-    const done = t.filter((x) => x.done).length;
-    return { done: done, total: t.length, pct: t.length ? (done / t.length) * 100 : 0 };
-  };
-  const daySessions = (k) => state.sessions.filter((s) => s.date === k);
-  const sumMinutes = (list) => list.reduce((a, b) => a + (Number(b.minutes) || 0), 0);
-  const dayMinutes = (k) => sumMinutes(daySessions(k));
-  const allMinutes = () => sumMinutes(state.sessions);
-  const subjectMinutes = (id) =>
-    sumMinutes(state.sessions.filter((s) => s.subjectId === id));
-
-  function daySubjectMinutes(k) {
-    const map = {};
-    daySessions(k).forEach((s) => {
-      map[s.subjectId] = (map[s.subjectId] || 0) + (Number(s.minutes) || 0);
-    });
-    return map;
-  }
-
-  function streak() {
-    let n = 0;
-    let d = new Date();
-    if (dayMinutes(dk(d)) === 0) d = addDays(d, -1);
-    while (dayMinutes(dk(d)) > 0) {
-      n += 1;
-      d = addDays(d, -1);
-    }
-    return n;
-  }
-
-  function topicName(id) {
-    for (let i = 0; i < state.subjects.length; i++) {
-      const s = state.subjects[i];
-      for (let j = 0; j < s.modules.length; j++) {
-        const t = s.modules[j].topics.filter((x) => x.id === id)[0];
-        if (t) return t.name;
-      }
-    }
-    return '';
-  }
-
-  function findTopic(id) {
-    for (let i = 0; i < state.subjects.length; i++) {
-      const s = state.subjects[i];
+  function findIn(subjects, id) {
+    for (let i = 0; i < subjects.length; i++) {
+      const s = subjects[i];
       for (let j = 0; j < s.modules.length; j++) {
         const m = s.modules[j];
         for (let k = 0; k < m.topics.length; k++) {
@@ -241,7 +111,167 @@
     return null;
   }
 
+  /* v2（时长制）→ v3（清单制）：把旧的 session 转成 check 条目，原 sessions 保留不删 */
+  function migrate(s) {
+    const old = Array.isArray(s.sessions) ? s.sessions : [];
+    old.forEach((sess) => {
+      if (!sess || !sess.date) return;
+      const ts = sess.createdAt || parseDk(sess.date).getTime() + 12 * 3600e3;
+      const ids = Array.isArray(sess.topicIds) ? sess.topicIds.filter(Boolean) : [];
+      if (ids.length) {
+        ids.forEach((id) => {
+          const f = findIn(s.subjects, id);
+          if (!f) return;
+          s.checks.push({
+            id: uid(),
+            date: sess.date,
+            subjectId: f.subject.id,
+            topicId: id,
+            note: sess.note || '',
+            ts: ts,
+          });
+        });
+      } else if (sess.subjectId) {
+        s.checks.push({
+          id: uid(),
+          date: sess.date,
+          subjectId: sess.subjectId,
+          topicId: null,
+          note: sess.note || '',
+          ts: ts,
+        });
+      }
+    });
+  }
+
+  function normalize(s) {
+    if (!s || !Array.isArray(s.subjects) || !s.subjects.length) return null;
+    s.subjects.forEach((sub) => {
+      sub.modules = Array.isArray(sub.modules) ? sub.modules : [];
+      sub.modules.forEach((m) => {
+        m.topics = Array.isArray(m.topics) ? m.topics : [];
+      });
+    });
+    s.sessions = Array.isArray(s.sessions) ? s.sessions : [];
+    s.checks = Array.isArray(s.checks) ? s.checks.filter((c) => c && c.date) : [];
+    s.profile = Object.assign({ name: '同学' }, s.profile || {});
+    if (s.version !== VERSION) migrate(s);
+    s.profile.dailyGoalItems = clamp(Math.round(+s.profile.dailyGoalItems || 3), 1, 50);
+    delete s.profile.dailyGoal;
+    s.version = VERSION;
+    return s;
+  }
+
+  function loadState() {
+    try {
+      const raw = localStorage.getItem(STORE_KEY);
+      if (!raw) return seedState();
+      const s = normalize(JSON.parse(raw));
+      return s || seedState();
+    } catch (e) {
+      return seedState();
+    }
+  }
+
+  let state = loadState();
+  let DEMO = false;
+
+  function save() {
+    if (DEMO) return;
+    try {
+      localStorage.setItem(STORE_KEY, JSON.stringify(state));
+    } catch (e) {
+      toast('保存失败：浏览器存储不可用');
+    }
+  }
+
+  /* 演示数据：?demo=1，不写入本地存储 */
+  function demoState() {
+    const s = seedState();
+    let seedN = 20261204;
+    const rnd = function () {
+      seedN = (seedN * 1103515245 + 12345) % 2147483648;
+      return seedN / 2147483648;
+    };
+
+    s.subjects.forEach(function (sub, si) {
+      const ts = allTopics(sub);
+      const ratio = [0.58, 0.45, 0.32][si] || 0.4;
+      ts.forEach(function (t, i) {
+        t.done = i < Math.floor(ts.length * ratio);
+      });
+    });
+
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+    const notes = ['把推导重新写了一遍', '这部分和之前学的连上了', '有点卡，回头再看一遍', '做了 5 道例题', '看视频 + 读教材', ''];
+
+    for (let d = 44; d >= 0; d--) {
+      const date = addDays(today, -d);
+      if (date.getDay() === 0 && d > 2) continue;
+      if (rnd() < 0.15) continue;
+      const n = 1 + Math.floor(rnd() * 3);
+      for (let i = 0; i < n; i++) {
+        const sub = s.subjects[Math.floor(rnd() * s.subjects.length)];
+        const pool = allTopics(sub).filter(function (t) {
+          return t.done;
+        });
+        const t = pool.length ? pool[Math.floor(rnd() * pool.length)] : null;
+        s.checks.push({
+          id: uid() + '-' + d + '-' + i,
+          date: dk(date),
+          subjectId: sub.id,
+          topicId: t ? t.id : null,
+          note: rnd() < 0.35 ? notes[Math.floor(rnd() * notes.length)] : '',
+          ts: date.getTime() + 9 * 3600e3 + i * 3600e3,
+        });
+      }
+    }
+    return s;
+  }
+
+  /* ============================ 选择器 ============================ */
+  const subjectById = (id) => state.subjects.filter((s) => s.id === id)[0];
+  const allTopics = (s) => s.modules.reduce((a, m) => a.concat(m.topics), []);
+  const subjStat = (s) => {
+    const t = allTopics(s);
+    const done = t.filter((x) => x.done).length;
+    return { done: done, total: t.length, pct: t.length ? (done / t.length) * 100 : 0 };
+  };
+
+  const dayChecks = (k) => state.checks.filter((c) => c.date === k);
+  const checkCount = (k) => dayChecks(k).length;
+  const totalChecks = () => state.checks.length;
+  const subjectChecks = (id) => state.checks.filter((c) => c.subjectId === id).length;
+
+  function daySubjectChecks(k) {
+    const map = {};
+    dayChecks(k).forEach((c) => {
+      map[c.subjectId] = (map[c.subjectId] || 0) + 1;
+    });
+    return map;
+  }
+
+  function streak() {
+    let n = 0;
+    let d = new Date();
+    if (checkCount(dk(d)) === 0) d = addDays(d, -1);
+    while (checkCount(dk(d)) > 0) {
+      n += 1;
+      d = addDays(d, -1);
+    }
+    return n;
+  }
+
+  function topicName(id) {
+    const f = findIn(state.subjects, id);
+    return f ? f.topic.name : '';
+  }
+  function findTopic(id) {
+    return findIn(state.subjects, id);
+  }
   const nextTopic = (s) => allTopics(s).filter((t) => !t.done)[0] || null;
+  const currentModule = (s) => s.modules.filter((m) => m.topics.some((t) => !t.done))[0] || null;
 
   /* ============================ 图形 ============================ */
   function ring(pct, size, color, stroke) {
@@ -257,13 +287,11 @@
     );
   }
 
-  function heatColor(m, goal) {
-    if (!m) return 'rgba(255,255,255,.055)';
-    const r = m / goal;
-    if (r < 0.35) return 'rgba(124,92,255,.30)';
-    if (r < 0.7) return 'rgba(124,92,255,.52)';
-    if (r < 1) return 'rgba(124,92,255,.76)';
-    return '#a78bfa';
+  function heatColor(n, goal) {
+    if (!n) return 'rgba(255,255,255,.055)';
+    if (n >= goal) return '#a78bfa';
+    if (n >= Math.max(1, Math.ceil(goal / 2))) return 'rgba(124,92,255,.55)';
+    return 'rgba(124,92,255,.30)';
   }
 
   function heatmapSVG() {
@@ -277,7 +305,7 @@
     const top = 16;
     const W = left + weeks * (cell + gap) + 2;
     const H = top + 7 * (cell + gap) + 2;
-    const goal = state.profile.dailyGoal || 60;
+    const goal = state.profile.dailyGoalItems || 3;
 
     let rects = '';
     let labels = '';
@@ -287,7 +315,7 @@
       for (let d = 0; d < 7; d++) {
         const date = addDays(start, w * 7 + d);
         if (date > today) continue;
-        const m = dayMinutes(dk(date));
+        const n = checkCount(dk(date));
         const x = left + w * (cell + gap);
         const y = top + d * (cell + gap);
         if (d === 0 && (w === 0 || (date.getMonth() !== lastMonth && date.getDate() <= 7))) {
@@ -295,8 +323,8 @@
           labels += '<text x="' + x + '" y="' + (top - 5) + '" fill="#5d6779" font-size="9">' + (date.getMonth() + 1) + '月</text>';
         }
         rects +=
-          '<rect x="' + x + '" y="' + y + '" width="' + cell + '" height="' + cell + '" rx="3" fill="' + heatColor(m, goal) + '">' +
-          '<title>' + dk(date) + ' · ' + (m ? m + ' 分钟' : '没有学习') + '</title></rect>';
+          '<rect x="' + x + '" y="' + y + '" width="' + cell + '" height="' + cell + '" rx="3" fill="' + heatColor(n, goal) + '">' +
+          '<title>' + dk(date) + ' · ' + (n ? n + ' 项' : '没有记录') + '</title></rect>';
       }
     }
 
@@ -317,9 +345,9 @@
     today.setHours(0, 0, 0, 0);
     const arr = [];
     for (let i = days - 1; i >= 0; i--) arr.push(addDays(today, -i));
-    const vals = arr.map((d) => dayMinutes(dk(d)));
-    const goal = state.profile.dailyGoal || 60;
-    const max = Math.max(goal * 1.15, Math.max.apply(null, vals), 30);
+    const vals = arr.map((d) => checkCount(dk(d)));
+    const goal = state.profile.dailyGoalItems || 3;
+    const max = Math.max(goal + 1, Math.max.apply(null, vals), 3);
     const W = 720;
     const H = 220;
     const L = 34;
@@ -341,8 +369,7 @@
     }
 
     const gy = Y(goal);
-    const goalLine =
-      '<line x1="' + L + '" y1="' + gy + '" x2="' + (W - R) + '" y2="' + gy + '" stroke="rgba(52,211,153,.55)" stroke-dasharray="4 4"/>';
+    const goalLine = '<line x1="' + L + '" y1="' + gy + '" x2="' + (W - R) + '" y2="' + gy + '" stroke="rgba(52,211,153,.55)" stroke-dasharray="4 4"/>';
 
     const pts = vals.map((v, i) => [X(i), Y(v)]);
     const poly = pts.map((p, i) => (i ? 'L' : 'M') + p[0].toFixed(1) + ',' + p[1].toFixed(1)).join(' ');
@@ -353,7 +380,7 @@
     const dots = pts
       .map((p, i) =>
         vals[i] > 0
-          ? '<circle cx="' + p[0].toFixed(1) + '" cy="' + p[1].toFixed(1) + '" r="2.6" fill="#8b5cf6"><title>' + dk(arr[i]) + ' · ' + vals[i] + ' 分钟</title></circle>'
+          ? '<circle cx="' + p[0].toFixed(1) + '" cy="' + p[1].toFixed(1) + '" r="2.6" fill="#8b5cf6"><title>' + dk(arr[i]) + ' · ' + vals[i] + ' 项</title></circle>'
           : ''
       )
       .join('');
@@ -379,10 +406,10 @@
 
   function donutHTML() {
     const data = state.subjects
-      .map((s) => ({ s: s, m: subjectMinutes(s.id) }))
-      .filter((x) => x.m > 0);
-    const total = data.reduce((a, b) => a + b.m, 0);
-    if (!total) return '<div class="empty">还没有学习记录，去专注一次吧</div>';
+      .map((s) => ({ s: s, n: subjectChecks(s.id) }))
+      .filter((x) => x.n > 0);
+    const total = data.reduce((a, b) => a + b.n, 0);
+    if (!total) return '<div class="empty">还没有打卡记录，去清单勾掉第一项吧</div>';
 
     const size = 176;
     const R = 72;
@@ -390,25 +417,25 @@
     let acc = 0;
     const segs = data
       .map((x) => {
-        const frac = x.m / total;
+        const frac = x.n / total;
         const dash = (frac * C).toFixed(2) + ' ' + (C - frac * C).toFixed(2);
         const off = (-acc * C).toFixed(2);
         acc += frac;
         return (
           '<circle cx="' + size / 2 + '" cy="' + size / 2 + '" r="' + R + '" fill="none" stroke="' + x.s.color +
           '" stroke-width="19" stroke-dasharray="' + dash + '" stroke-dashoffset="' + off + '">' +
-          '<title>' + esc(x.s.name) + ' · ' + fmtDur(x.m) + '</title></circle>'
+          '<title>' + esc(x.s.name) + ' · ' + fmtCount(x.n) + '</title></circle>'
         );
       })
       .join('');
 
     const legend = data
       .slice()
-      .sort((a, b) => b.m - a.m)
+      .sort((a, b) => b.n - a.n)
       .map(
         (x) =>
           '<div class="legend-item"><i style="background:' + x.s.color + '"></i><span>' + esc(x.s.name) +
-          '</span><span class="pct">' + Math.round((x.m / total) * 100) + '%</span></div>'
+          '</span><span class="pct">' + Math.round((x.n / total) * 100) + '%</span></div>'
       )
       .join('');
 
@@ -417,48 +444,55 @@
       '<svg width="' + size + '" height="' + size + '" viewBox="0 0 ' + size + ' ' + size + '">' +
       '<circle cx="' + size / 2 + '" cy="' + size / 2 + '" r="' + R + '" fill="none" stroke="rgba(255,255,255,.05)" stroke-width="19"/>' +
       '<g transform="rotate(-90 ' + size / 2 + ' ' + size / 2 + ')">' + segs + '</g></svg>' +
-      '<div class="big"><b>' + (total / 60).toFixed(1) + '</b><small>累计小时</small></div></div>' +
+      '<div class="big"><b>' + total + '</b><small>累计完成项</small></div></div>' +
       '<div class="legend-list">' + legend + '</div></div>'
     );
   }
 
-  /* ============================ 组件片段 ============================ */
+  /* ============================ 组件 ============================ */
+  function chkRow(s, t) {
+    return (
+      '<label class="chk' + (t.done ? ' done' : '') + '" style="--c:' + s.color + '">' +
+      '<input type="checkbox" data-action="toggle-topic" data-id="' + t.id + '"' + (t.done ? ' checked' : '') + '>' +
+      '<span>' + esc(t.name) + '</span></label>'
+    );
+  }
+
   function subjRow(s) {
     const st = subjStat(s);
-    const todayMin = daySubjectMinutes(dk())[s.id] || 0;
+    const todayN = daySubjectChecks(dk())[s.id] || 0;
     const nt = nextTopic(s);
     return (
       '<div class="subj-row">' +
       '<div class="subj-ico" style="--c:' + s.color + '">' + esc(s.icon) + '</div>' +
       '<div class="subj-main">' +
-      '<div class="subj-name">' + esc(s.name) + '<span class="muted">' + st.done + '/' + st.total + ' 主题</span></div>' +
+      '<div class="subj-name">' + esc(s.name) + '<span class="muted">' + st.done + '/' + st.total + ' 项</span></div>' +
       '<div class="track"><i style="width:' + st.pct.toFixed(1) + '%;background:' + s.color + '"></i></div>' +
-      '<div class="subj-next">' + (nt ? '下一个：' + esc(nt.name) : '全部主题已完成 🎉') + '</div>' +
+      '<div class="subj-next">' + (nt ? '下一步：' + esc(nt.name) : '全部完成 🎉') + '</div>' +
       '</div>' +
-      '<div class="subj-side"><small>今日</small><b>' + todayMin + '<span>分钟</span></b></div>' +
-      '<button class="btn btn-sm" data-action="start-focus" data-id="' + s.id + '">开始</button>' +
+      '<div class="subj-side"><small>今日</small><b>' + todayN + '<span>项</span></b></div>' +
+      '<button class="btn btn-sm" data-action="go-checklist" data-id="' + s.id + '">去打卡</button>' +
       '</div>'
     );
   }
 
-  function recItem(s) {
-    const sub = subjectById(s.subjectId);
+  function recItem(c) {
+    const sub = subjectById(c.subjectId);
     const color = sub ? sub.color : '#5d6779';
     const name = sub ? sub.name : '已删除学科';
-    const topics = (s.topicIds || []).map(topicName).filter(Boolean);
-    const t = s.createdAt ? new Date(s.createdAt) : null;
-    const timeStr =
-      t && s.date === dk() ? pad(t.getHours()) + ':' + pad(t.getMinutes()) : '';
+    const tn = c.topicId ? topicName(c.topicId) : '';
+    const t = c.ts ? new Date(c.ts) : null;
+    const timeStr = t && c.date === dk() ? pad(t.getHours()) + ':' + pad(t.getMinutes()) : '';
     return (
       '<div class="rec">' +
       '<div class="rec-dot" style="background:' + color + '"></div>' +
       '<div>' +
-      '<div class="rec-top"><b>' + esc(name) + '</b><span class="tag">' + fmtDur(s.minutes) + '</span>' +
+      '<div class="rec-top"><b>' + esc(name) + '</b>' +
+      (tn ? '<span class="tag">' + esc(tn) + '</span>' : '<span class="tag">其他学习</span>') +
       (timeStr ? '<time>' + timeStr + '</time>' : '') + '</div>' +
-      (topics.length ? '<div class="rec-topics">' + esc(topics.join(' · ')) + '</div>' : '') +
-      (s.note ? '<p class="rec-note">' + esc(s.note) + '</p>' : '') +
+      (c.note ? '<p class="rec-note">' + esc(c.note) + '</p>' : '') +
       '</div>' +
-      '<button class="icon-btn" data-action="del-session" data-id="' + s.id + '" title="删除这条记录">✕</button>' +
+      '<button class="icon-btn" data-action="del-check" data-id="' + c.id + '" title="删除这条记录">✕</button>' +
       '</div>'
     );
   }
@@ -482,54 +516,73 @@
 
   /* ============================ 视图：总览 ============================ */
   function viewDashboard() {
-    const goal = state.profile.dailyGoal || 60;
-    const today = dayMinutes(dk());
+    const goal = state.profile.dailyGoalItems || 3;
+    const today = checkCount(dk());
     const pct = goal ? clamp((today / goal) * 100, 0, 100) : 0;
     const weekStart = startOfWeek();
-    let weekMin = 0;
-    for (let i = 0; i < 7; i++) weekMin += dayMinutes(dk(addDays(weekStart, i)));
+    let weekN = 0;
+    for (let i = 0; i < 7; i++) weekN += checkCount(dk(addDays(weekStart, i)));
     const topicsDone = state.subjects.reduce((a, s) => a + subjStat(s).done, 0);
     const topicsTotal = state.subjects.reduce((a, s) => a + subjStat(s).total, 0);
+    const activeDays = Object.keys(
+      state.checks.reduce((a, c) => {
+        a[c.date] = 1;
+        return a;
+      }, {})
+    ).length;
     const st = streak();
     const remain = Math.max(0, goal - today);
 
-    const heroLine = today >= goal
-      ? '今日目标已完成，保持这个节奏 👏'
-      : today > 0
-        ? '距离今日目标还差 ' + remain + ' 分钟，一鼓作气'
-        : '从一个 25 分钟的小专注开始，比什么都不做要好';
+    const heroLine =
+      today >= goal
+        ? '今日目标已完成，保持这个节奏 👏'
+        : today > 0
+          ? '再完成 ' + remain + ' 项就到今天的目标了'
+          : '勾掉第一项，今天就算开始了';
 
-    const todayList = daySessions(dk()).map(recItem).join('');
+    const todayList = dayChecks(dk()).map(recItem).join('');
+
+    const planRows = state.subjects
+      .map((s) => {
+        const t = nextTopic(s);
+        if (!t) return '';
+        return chkRow(s, t);
+      })
+      .filter(Boolean)
+      .join('');
 
     return (
       '<section class="hero">' +
       '<div>' +
-      '<p class="eyebrow">' + greet() + '，' + esc(state.profile.name) + ' · 今天也要学一点</p>' +
-      '<h1>' + (today ? '今天已学习 <em>' + today + '</em> 分钟' : '今天，还没开始') + '</h1>' +
-      '<p class="lede">' + heroLine + '　·　每日目标 ' + goal + ' 分钟</p>' +
+      '<p class="eyebrow">' + greet() + '，' + esc(state.profile.name) + ' · ' + dateLabel() + '</p>' +
+      '<h1>' + (today ? '今天已完成 <em>' + today + '</em> 项' : '今天，还没开始') + '</h1>' +
+      '<p class="lede">' + heroLine + '　·　每日目标 ' + goal + ' 项</p>' +
       '<div class="hero-actions">' +
-      '<button class="btn btn-primary" data-action="start-focus">开始专注</button>' +
-      '<button class="btn" data-action="open-record">补记一笔</button>' +
+      '<button class="btn btn-primary" data-action="go-checklist">去清单打卡</button>' +
+      '<button class="btn" data-action="open-record">补记一项</button>' +
       '</div></div>' +
       '<div class="hero-ring">' + ring(pct, 128, '#a78bfa', 10) +
       '<div class="center"><b>' + Math.round(pct) + '%</b><small>今日目标</small></div></div>' +
       '</section>' +
 
       '<div class="stat-grid">' +
-      '<div class="stat"><div class="k">🔥 连续学习</div><div class="v">' + st + '<small>天</small></div><div class="d">' + (st ? '别断了这条链' : '今天开始') + '</div></div>' +
-      '<div class="stat"><div class="k">📅 本周累计</div><div class="v">' + (weekMin / 60).toFixed(1) + '<small>小时</small></div><div class="d">' + fmtDur(weekMin) + '</div></div>' +
-      '<div class="stat"><div class="k">⏳ 累计学习</div><div class="v">' + (allMinutes() / 60).toFixed(1) + '<small>小时</small></div><div class="d">共 ' + state.sessions.length + ' 次记录</div></div>' +
-      '<div class="stat"><div class="k">✅ 已掌握主题</div><div class="v">' + topicsDone + '<small>/ ' + topicsTotal + '</small></div><div class="d">完成度 ' + (topicsTotal ? Math.round((topicsDone / topicsTotal) * 100) : 0) + '%</div></div>' +
+      '<div class="stat"><div class="k">🔥 连续打卡</div><div class="v">' + st + '<small>天</small></div><div class="d">' + (st ? '别断了这条链' : '今天开始') + '</div></div>' +
+      '<div class="stat"><div class="k">📅 本周完成</div><div class="v">' + weekN + '<small>项</small></div><div class="d">周一到今天</div></div>' +
+      '<div class="stat"><div class="k">✅ 累计完成</div><div class="v">' + totalChecks() + '<small>项</small></div><div class="d">' + activeDays + ' 天有记录</div></div>' +
+      '<div class="stat"><div class="k">📚 已掌握主题</div><div class="v">' + topicsDone + '<small>/ ' + topicsTotal + '</small></div><div class="d">进度 ' + (topicsTotal ? Math.round((topicsDone / topicsTotal) * 100) : 0) + '%</div></div>' +
       '</div>' +
 
       '<div class="grid-2">' +
       '<div class="card"><div class="card-head"><h3>今日学科进度</h3><span class="sub">' + state.subjects.length + ' 个学科</span></div>' +
       '<div class="subj-list">' + state.subjects.map(subjRow).join('') + '</div></div>' +
-      '<div class="card"><div class="card-head"><h3>最近 7 天</h3><span class="sub">单位：分钟</span></div>' + weekBars() + '</div>' +
+      '<div class="card"><div class="card-head"><h3>最近 7 天</h3><span class="sub">单位：项</span></div>' + weekBars() + '</div>' +
       '</div>' +
 
-      '<div class="card"><div class="card-head"><h3>今日记录</h3><span class="sub">' + (today ? '共 ' + today + ' 分钟' : '还没有记录') + '</span></div>' +
-      (todayList || '<div class="empty">今天还没有学习记录，点右上角「补记学习」或开始一次专注</div>') +
+      '<div class="card"><div class="card-head"><h3>下一步</h3><span class="sub">每科的下一项，勾掉即完成</span></div>' +
+      '<div class="chk-list">' + (planRows || '<div class="empty">全部主题都完成了 🎉</div>') + '</div></div>' +
+
+      '<div class="card"><div class="card-head"><h3>今日记录</h3><span class="sub">' + (today ? '共 ' + today + ' 项' : '还没有记录') + '</span></div>' +
+      (todayList || '<div class="empty">今天还没有打卡，去清单勾掉第一项吧</div>') +
       '</div>'
     );
   }
@@ -539,23 +592,24 @@
     const days = [];
     for (let i = 0; i < 7; i++) {
       const d = addDays(start, i);
-      days.push({ d: d, key: dk(d), min: dayMinutes(dk(d)), map: daySubjectMinutes(dk(d)) });
+      days.push({ d: d, key: dk(d), n: checkCount(dk(d)), map: daySubjectChecks(dk(d)) });
     }
-    const max = Math.max(state.profile.dailyGoal || 60, Math.max.apply(null, days.map((x) => x.min)), 30);
+    const goal = state.profile.dailyGoalItems || 3;
+    const max = Math.max(goal, Math.max.apply(null, days.map((x) => x.n)), 3);
 
     const cols = days
       .map((x) => {
-        const h = (x.min / max) * 100;
+        const h = (x.n / max) * 100;
         const segs = state.subjects
           .map((s) => {
-            const m = x.map[s.id] || 0;
-            if (!m) return '';
-            return '<i class="seg" style="background:' + s.color + ';flex-grow:' + m + '" title="' + esc(s.name) + ' ' + m + ' 分钟"></i>';
+            const n = x.map[s.id] || 0;
+            if (!n) return '';
+            return '<i class="seg" style="background:' + s.color + ';flex-grow:' + n + '" title="' + esc(s.name) + ' ' + n + ' 项"></i>';
           })
           .join('');
         return (
           '<div class="bar-col' + (x.key === dk() ? ' today' : '') + '">' +
-          '<div class="bar-val">' + (x.min || '') + '</div>' +
+          '<div class="bar-val">' + (x.n || '') + '</div>' +
           '<div class="bar-track"><div class="bar" style="height:' + h.toFixed(1) + '%">' + segs + '</div></div>' +
           '<div class="bar-label">' + (x.key === dk() ? '今天' : WEEK_CN[x.d.getDay()]) + '</div>' +
           '</div>'
@@ -567,103 +621,103 @@
       .map((s) => '<span><i style="background:' + s.color + '"></i>' + esc(s.name) + '</span>')
       .join('');
 
-    const total = days.reduce((a, b) => a + b.min, 0);
+    const total = days.reduce((a, b) => a + b.n, 0);
     return (
       '<div class="bars">' + cols +
-      (total ? '' : '<div class="bar-hint">还没有记录，先专注一次吧</div>') +
+      (total ? '' : '<div class="bar-hint">还没有记录，勾掉第一项吧</div>') +
       '</div><div class="legend">' + legend + '</div>'
     );
   }
 
-  /* ============================ 视图：专注 ============================ */
-  function viewFocus() {
-    const sub = subjectById(timer.subjectId) || state.subjects[0];
-    const sid = sub ? sub.id : '';
-    const opts = state.subjects
-      .map((s) => '<option value="' + s.id + '"' + (s.id === sid ? ' selected' : '') + '>' + esc(s.icon + ' ' + s.name) + '</option>')
+  /* ============================ 视图：清单 ============================ */
+  function viewChecklist() {
+    const goal = state.profile.dailyGoalItems || 3;
+    const today = checkCount(dk());
+    const pct = goal ? clamp((today / goal) * 100, 0, 100) : 0;
+
+    const cards = state.subjects
+      .map((s) => {
+        const cur = currentModule(s);
+        const st = subjStat(s);
+        const todayN = daySubjectChecks(dk())[s.id] || 0;
+        const head =
+          '<header class="plan-head">' +
+          '<div class="subj-ico" style="--c:' + s.color + '">' + esc(s.icon) + '</div>' +
+          '<div class="plan-title"><h3>' + esc(s.name) + '</h3>' +
+          '<p class="dim">' + (cur ? '当前模块：' + esc(cur.name) : '全部模块完成') + '</p></div>' +
+          '<div class="plan-count"><b>' + todayN + '</b><small>今日项</small></div>' +
+          '</header>';
+
+        if (!cur) {
+          return '<article class="card plan-card" style="--c:' + s.color + '">' + head +
+            '<div class="empty">这个学科已经全部完成 🎉</div></article>';
+        }
+
+        const rows = cur.topics.map((t) => chkRow(s, t)).join('');
+        const rest = s.modules.filter((m) => m !== cur && m.topics.some((t) => !t.done)).length;
+
+        return (
+          '<article class="card plan-card" style="--c:' + s.color + '">' + head +
+          '<div class="chk-list">' + rows + '</div>' +
+          '<footer class="plan-foot">' +
+          '<span class="dim">' + st.done + '/' + st.total + ' 已完成' + (rest ? ' · 后面还有 ' + rest + ' 个模块' : '') + '</span>' +
+          '<button class="btn btn-ghost btn-sm" data-action="go-content">查看全部主题</button>' +
+          '</footer></article>'
+        );
+      })
       .join('');
 
-    const elapsed = timer.total - timer.remaining;
-    const pct = timer.total ? (elapsed / timer.total) * 100 : 0;
-    const C = 2 * Math.PI * 122;
-
     return (
-      '<div class="focus-wrap">' +
-      '<div class="card focus-main' + (timer.running ? ' running' : '') + '">' +
-      '<div class="focus-tag">' + (sub ? esc(sub.icon + ' ' + sub.name) : '未选择学科') + (timer.topicIds.length ? ' · ' + timer.topicIds.length + ' 个主题' : '') + '</div>' +
-      '<div class="timer">' +
-      '<svg viewBox="0 0 260 260">' +
-      '<circle cx="130" cy="130" r="122" fill="none" stroke="rgba(255,255,255,.07)" stroke-width="10"/>' +
-      '<circle id="timer-progress" cx="130" cy="130" r="122" fill="none" stroke="url(#timerg)" stroke-width="10" stroke-linecap="round" ' +
-      'stroke-dasharray="' + C.toFixed(1) + '" stroke-dashoffset="' + (C * (1 - pct / 100)).toFixed(1) + '"/>' +
-      '<defs><linearGradient id="timerg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#a78bfa"/><stop offset="1" stop-color="#22d3ee"/></linearGradient></defs>' +
-      '</svg>' +
-      '<div class="center"><div class="time" id="timer-time">' + fmtClock(timer.remaining) + '</div>' +
-      '<small id="timer-state">' + (timer.running ? '专注中…' : timer.remaining === timer.total ? '准备开始' : '已暂停') + '</small></div>' +
-      '</div>' +
-      '<div class="focus-actions">' +
-      '<button class="btn btn-primary" data-action="timer-toggle">' + (timer.running ? '暂停' : '开始专注') + '</button>' +
-      '<button class="btn" data-action="timer-finish"' + (elapsed < 60 ? ' disabled' : '') + '>结束并记录</button>' +
-      '<button class="btn btn-ghost" data-action="timer-reset">重置</button>' +
-      '</div>' +
+      '<div class="hero plan-hero">' +
+      '<div>' +
+      '<p class="eyebrow">' + dateLabel() + '</p>' +
+      '<h1>今天完成 <em>' + today + '</em> 项</h1>' +
+      '<p class="lede">目标 ' + goal + ' 项 · 连续 ' + streak() + ' 天 · 勾掉一项就算一次学习</p>' +
+      '<div class="hero-actions">' +
+      '<button class="btn" data-action="open-record">补记一项</button>' +
+      '</div></div>' +
+      '<div class="hero-ring">' + ring(pct, 128, '#a78bfa', 10) +
+      '<div class="center"><b>' + Math.round(pct) + '%</b><small>今日目标</small></div></div>' +
       '</div>' +
 
-      '<div class="card focus-config">' +
-      '<h3>这次学什么</h3>' +
-      '<label class="field"><span>学科</span><select id="focus-subject">' + opts + '</select></label>' +
-      '<div class="field"><span>主题（可多选，记录时会关联）</span><div class="topic-picker" id="focus-topics">' +
-      chipsHtml(sid, timer.topicIds) + '</div></div>' +
-      '<div class="field"><span>时长（分钟）</span><input type="number" id="focus-min" min="1" max="600" step="5" value="' + Math.round(timer.total / 60) + '"></div>' +
-      '<div class="quick-modes">' +
-      [15, 25, 45, 60, 90]
-        .map((m) => '<button data-action="set-duration" data-min="' + m + '" class="' + (timer.total === m * 60 ? 'on' : '') + '">' + m + '</button>')
-        .join('') +
-      '</div>' +
-      '<p class="dim" style="font-size:11.5px;line-height:1.6">专注结束后会自动弹出记录窗口；中途结束也可以按实际时长记录。</p>' +
-      '</div>' +
-      '</div>' +
-
-      '<div class="card"><div class="card-head"><h3>今天的专注</h3><span class="sub">共 ' + daySessions(dk()).length + ' 次 · ' + fmtDur(dayMinutes(dk())) + '</span></div>' +
-      (daySessions(dk()).map(recItem).join('') || '<div class="empty">还没有记录</div>') +
-      '</div>'
+      '<div class="plan-grid">' + cards + '</div>'
     );
   }
 
   /* ============================ 视图：记录 ============================ */
   function viewRecords() {
-    const sorted = state.sessions
+    const sorted = state.checks
       .slice()
-      .sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : (b.createdAt || 0) - (a.createdAt || 0)));
+      .sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : (b.ts || 0) - (a.ts || 0)));
 
     const groups = [];
     const index = {};
-    sorted.forEach((s) => {
-      if (!index[s.date]) {
-        index[s.date] = { date: s.date, items: [] };
-        groups.push(index[s.date]);
+    sorted.forEach((c) => {
+      if (!index[c.date]) {
+        index[c.date] = { date: c.date, items: [] };
+        groups.push(index[c.date]);
       }
-      index[s.date].items.push(s);
+      index[c.date].items.push(c);
     });
 
     const body = groups.length
       ? groups
           .map((g) => {
             const d = parseDk(g.date);
-            const total = sumMinutes(g.items);
             return (
               '<div class="day-group">' +
-              '<div class="day-title"><b>' + (g.date === dk() ? '今天' : shortDate(g.date)) + '</b><span>' + WEEK_CN[d.getDay()] + '</span><span style="margin-left:auto">' + fmtDur(total) + '</span></div>' +
+              '<div class="day-title"><b>' + (g.date === dk() ? '今天' : shortDate(g.date)) + '</b><span>' + WEEK_CN[d.getDay()] + '</span><span style="margin-left:auto">' + fmtCount(g.items.length) + '</span></div>' +
               g.items.map(recItem).join('') +
               '</div>'
             );
           })
           .join('')
-      : '<div class="empty">还没有任何学习记录</div>';
+      : '<div class="empty">还没有任何打卡记录</div>';
 
     return (
       '<div class="card" style="display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap">' +
-      '<div><h3>全部记录</h3><p class="dim" style="font-size:12px">共 ' + state.sessions.length + ' 次 · 累计 ' + fmtDur(allMinutes()) + '</p></div>' +
-      '<button class="btn btn-primary" data-action="open-record">＋ 记录一次学习</button>' +
+      '<div><h3>全部打卡</h3><p class="dim" style="font-size:12px">共 ' + state.checks.length + ' 项 · 每天按项数统计，不看时长</p></div>' +
+      '<button class="btn btn-primary" data-action="open-record">＋ 补记一项</button>' +
       '</div>' +
       '<div class="card">' + body + '</div>'
     );
@@ -676,9 +730,9 @@
     const done = m.topics.filter((t) => t.done).length;
     const total = m.topics.length;
     const pct = total ? (done / total) * 100 : 0;
-    const open = openModules.has(m.id);
+    const isOpen = openModules.has(m.id);
     return (
-      '<div class="module' + (open ? ' open' : '') + '">' +
+      '<div class="module' + (isOpen ? ' open' : '') + '">' +
       '<div class="mod-head">' +
       '<button class="mod-toggle" data-action="toggle-module" data-id="' + m.id + '">' +
       '<span class="chev">▶</span><span>' + esc(m.name) + '</span>' +
@@ -703,7 +757,6 @@
 
   function subjectCard(s) {
     const st = subjStat(s);
-    const totalMin = subjectMinutes(s.id);
     return (
       '<article class="card subject-card" style="--c:' + s.color + '">' +
       '<header class="sc-head">' +
@@ -711,7 +764,7 @@
       '<div class="sc-titles"><h3>' + esc(s.name) + '</h3><p>' + esc(s.desc || '　') + '</p></div>' +
       '<div>' + ring(st.pct, 46, s.color, 5) + '</div>' +
       '</header>' +
-      '<div class="sc-meta"><span>' + st.done + '/' + st.total + ' 主题</span><span>' + s.modules.length + ' 个模块</span><span>累计 ' + fmtDur(totalMin) + '</span></div>' +
+      '<div class="sc-meta"><span>' + st.done + '/' + st.total + ' 项</span><span>' + s.modules.length + ' 个模块</span><span>打卡 ' + subjectChecks(s.id) + ' 次</span></div>' +
       '<div class="modules">' + (s.modules.map((m) => moduleBlock(s, m)).join('') || '<div class="empty">还没有模块</div>') + '</div>' +
       '<footer class="sc-foot">' +
       '<button data-action="add-module" data-id="' + s.id + '">＋ 模块</button>' +
@@ -728,7 +781,7 @@
     return (
       '<div class="card" style="display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap">' +
       '<div><h3>' + state.subjects.length + ' 个学科 · ' + topicTotal + ' 个主题</h3>' +
-      '<p class="dim" style="font-size:12px">已掌握 ' + doneTotal + ' 个 · 勾选主题即可记录进度，后续可随时增加学科</p></div>' +
+      '<p class="dim" style="font-size:12px">已掌握 ' + doneTotal + ' 个 · 勾选会同时记录到今天，后续可随时增加学科</p></div>' +
       '<div style="display:flex;gap:8px"><button class="btn btn-ghost btn-sm" data-action="expand-all">全部展开</button>' +
       '<button class="btn btn-primary" data-action="add-subject">＋ 添加学科</button></div>' +
       '</div>' +
@@ -738,48 +791,45 @@
 
   /* ============================ 视图：统计 ============================ */
   function viewStats() {
-    const totalMin = allMinutes();
+    const total = totalChecks();
     const activeDays = Object.keys(
-      state.sessions.reduce((a, s) => {
-        a[s.date] = 1;
+      state.checks.reduce((a, c) => {
+        a[c.date] = 1;
         return a;
       }, {})
     ).length;
-    const avg = activeDays ? totalMin / activeDays : 0;
-    const goal = state.profile.dailyGoal || 60;
+    const avg = activeDays ? total / activeDays : 0;
+    const goal = state.profile.dailyGoalItems || 3;
     const hitDays = Object.keys(
-      state.sessions.reduce(
-        (a, s) => {
-          a[s.date] = (a[s.date] || 0) + (+s.minutes || 0);
-          return a;
-        },
-        {}
-      )
-    ).filter((k) => dayMinutes(k) >= goal).length;
+      state.checks.reduce((a, c) => {
+        a[c.date] = (a[c.date] || 0) + 1;
+        return a;
+      }, {})
+    ).filter((k) => checkCount(k) >= goal).length;
 
     const rank = state.subjects
-      .map((s) => ({ s: s, m: subjectMinutes(s.id), st: subjStat(s) }))
-      .sort((a, b) => b.m - a.m);
+      .map((s) => ({ s: s, n: subjectChecks(s.id), st: subjStat(s) }))
+      .sort((a, b) => b.n - a.n);
 
     return (
       '<div class="stat-grid">' +
-      '<div class="stat"><div class="k">⏱ 累计学习</div><div class="v">' + (totalMin / 60).toFixed(1) + '<small>小时</small></div><div class="d">' + fmtDur(totalMin) + '</div></div>' +
-      '<div class="stat"><div class="k">📈 有记录的天数</div><div class="v">' + activeDays + '<small>天</small></div><div class="d">平均每天 ' + Math.round(avg) + ' 分钟</div></div>' +
-      '<div class="stat"><div class="k">🎯 达标天数</div><div class="v">' + hitDays + '<small>天</small></div><div class="d">每日目标 ' + goal + ' 分钟</div></div>' +
+      '<div class="stat"><div class="k">✅ 累计完成</div><div class="v">' + total + '<small>项</small></div><div class="d">共 ' + state.checks.length + ' 条打卡</div></div>' +
+      '<div class="stat"><div class="k">📈 有记录的天数</div><div class="v">' + activeDays + '<small>天</small></div><div class="d">平均每天 ' + avg.toFixed(1) + ' 项</div></div>' +
+      '<div class="stat"><div class="k">🎯 达标天数</div><div class="v">' + hitDays + '<small>天</small></div><div class="d">每日目标 ' + goal + ' 项</div></div>' +
       '<div class="stat"><div class="k">🔥 当前连续</div><div class="v">' + streak() + '<small>天</small></div><div class="d">保持住</div></div>' +
       '</div>' +
 
-      '<div class="card"><div class="card-head"><h3>学习热力图</h3><span class="sub">最近一年 · 颜色越亮学得越久</span></div>' +
+      '<div class="card"><div class="card-head"><h3>打卡热力图</h3><span class="sub">最近一年 · 颜色越亮当天完成得越多</span></div>' +
       '<div class="heatmap-wrap">' + heatmapSVG() + '</div>' +
       '<div class="heatmap-legend">少<i style="background:rgba(255,255,255,.055)"></i>' +
-      '<i style="background:rgba(124,92,255,.30)"></i><i style="background:rgba(124,92,255,.52)"></i>' +
-      '<i style="background:rgba(124,92,255,.76)"></i><i style="background:#a78bfa"></i>多</div></div>' +
+      '<i style="background:rgba(124,92,255,.30)"></i><i style="background:rgba(124,92,255,.55)"></i>' +
+      '<i style="background:#a78bfa"></i>多</div></div>' +
 
       '<div class="card"><div class="card-head"><h3>最近 30 天趋势</h3><span class="sub">虚线为每日目标</span></div>' + lineChartSVG(30) + '</div>' +
 
       '<div class="grid-2">' +
-      '<div class="card"><div class="card-head"><h3>时间分配</h3><span class="sub">按学科</span></div>' + donutHTML() + '</div>' +
-      '<div class="card"><div class="card-head"><h3>学科进度</h3><span class="sub">主题完成度</span></div>' +
+      '<div class="card"><div class="card-head"><h3>完成项分布</h3><span class="sub">按学科</span></div>' + donutHTML() + '</div>' +
+      '<div class="card"><div class="card-head"><h3>学科进度</h3><span class="sub">主题掌握度</span></div>' +
       rank
         .map(
           (x) =>
@@ -788,7 +838,7 @@
             '<span>' + esc(x.s.icon + ' ' + x.s.name) + '</span>' +
             '<span class="dim" style="font-variant-numeric:tabular-nums">' + x.st.done + '/' + x.st.total + ' · ' + Math.round(x.st.pct) + '%</span></div>' +
             '<div class="track"><i style="width:' + x.st.pct.toFixed(1) + '%;background:' + x.s.color + '"></i></div>' +
-            '<div class="dim" style="font-size:11px;margin-top:3px">已投入 ' + fmtDur(x.m) + '</div>' +
+            '<div class="dim" style="font-size:11px;margin-top:3px">已打卡 ' + x.n + ' 次</div>' +
             '</div>'
         )
         .join('') +
@@ -830,15 +880,20 @@
   }
 
   /* ============================ 视图：设置 ============================ */
+  function backupHint() {
+    const t = state.profile.lastBackupAt;
+    return t ? '上次备份：' + timeAgo(t) : '还没有备份过';
+  }
+
   function viewSettings() {
     const isFile = location.protocol === 'file:';
     const phoneCard =
-      '<div class="card" style="grid-column:1/-1"><div class="card-head"><h3>手机访问</h3>' +
-      '<span class="sub">' + (isFile ? '当前是本地文件模式' : '已通过网页访问') + '</span></div>' +
+      '<div class="card" style="grid-column:1/-1"><div class="card-head"><h3>访问方式</h3>' +
+      '<span class="sub">' + (isFile ? '本地文件模式' : '网页版') + '</span></div>' +
       '<p class="dim" style="font-size:12.5px;line-height:1.9">' +
       (isFile
-        ? '想在手机上看：双击文件夹里的 <b>手机访问.bat</b>，让手机连同一个 Wi-Fi，打开窗口里显示的地址。打开后用浏览器菜单里的「添加到主屏幕」，以后点图标就能直接进。<br>想出门也能看，需要把整个文件夹部署到静态托管服务（步骤见 README 的「在手机上查看」一节）。'
-        : '你正在通过 <code>' + esc(location.origin) + '</code> 访问。在手机浏览器里打开同一地址后，用菜单里的「添加到主屏幕」即可像 App 一样使用。') +
+        ? '当前是本地文件打开。线上版在 <code>https://marcyline.github.io/learning-hub/</code>，手机直接访问那个地址即可。'
+        : '当前地址：<code>' + esc(location.origin) + '</code>。手机浏览器打开同一地址后，用菜单里的「添加到主屏幕」即可像 App 一样使用。') +
       '</p></div>';
 
     return (
@@ -846,8 +901,8 @@
       '<div class="card"><div class="card-head"><h3>学习目标</h3></div>' +
       '<div class="setting-row"><div><div class="label">昵称</div><div class="hint">显示在首页问候语里</div></div>' +
       '<input type="text" id="set-name" value="' + esc(state.profile.name) + '" style="width:130px"></div>' +
-      '<div class="setting-row"><div><div class="label">每日目标（分钟）</div><div class="hint">影响首页进度环与热力图配色</div></div>' +
-      '<input type="number" id="set-goal" min="10" max="720" step="5" value="' + state.profile.dailyGoal + '"></div>' +
+      '<div class="setting-row"><div><div class="label">每日目标（项）</div><div class="hint">每天勾掉几项就算达标</div></div>' +
+      '<input type="number" id="set-goal" min="1" max="50" step="1" value="' + state.profile.dailyGoalItems + '"></div>' +
       '<div class="setting-row"><div><div class="label">保存设置</div><div class="hint">修改后点这里生效</div></div>' +
       '<button class="btn btn-primary btn-sm" data-action="save-settings">保存</button></div>' +
       '</div>' +
@@ -865,17 +920,17 @@
       '</div>' +
       '<p class="dim" style="font-size:11px;line-height:1.7;margin-top:12px">「复制备份文本」可以直接存进备忘录、微信收藏，或上传网盘；换设备后打开新地址，用「粘贴导入」贴回来即可。</p>' +
       '<input type="file" id="import-file" accept=".json,application/json" style="display:none">' +
-      '<p class="dim" style="font-size:11px;margin-top:8px">当前：' + state.subjects.length + ' 个学科 / ' + state.sessions.length + ' 条记录 / 建站于 ' + shortDate(dk(new Date(state.createdAt || Date.now()))) + '</p>' +
+      '<p class="dim" style="font-size:11px;margin-top:8px">当前：' + state.subjects.length + ' 个学科 / ' + state.checks.length + ' 条打卡 / 建站于 ' + shortDate(dk(new Date(state.createdAt || Date.now()))) + '</p>' +
       '</div>' +
 
       phoneCard +
 
       '<div class="card" style="grid-column:1/-1"><div class="card-head"><h3>使用说明</h3></div>' +
       '<p class="dim" style="font-size:12.5px;line-height:1.9">' +
-      '1. 每次学习前到「专注」选好学科和主题，点击开始；结束后会自动弹出记录窗口。<br>' +
-      '2. 忘了计时也没关系，用「补记学习」手动填时长。可以按模块里的主题多选，勾选「同时标记完成」就能更新进度。<br>' +
-      '3. 在「内容库」勾选主题即表示掌握；后续想加新学科，点「＋ 添加学科」，再往里加模块和主题。<br>' +
-      '4. 想让默认课程更贴合自己，可以编辑 <code>assets/data.js</code>（只影响首次打开 / 清空后的初始化）。' +
+      '1. 打开「清单」，每科显示当前模块的主题，**学完一项就勾掉一项**，一天勾几项就是今天的成绩。<br>' +
+      '2. 勾选会自动记一条打卡；「记录」页能看到每天勾了什么，也能补记（忘了勾的时候）。<br>' +
+      '3. 一个模块勾完，会自动进入下一个模块；想调整计划就去「内容库」加模块、加主题。<br>' +
+      '4. 不用计时、不用开始/结束，学习过程本身不需要被秒表打断。' +
       '</p></div>' +
       '</div>'
     );
@@ -884,7 +939,7 @@
   /* ============================ 路由 ============================ */
   const TITLES = {
     dashboard: '总览',
-    focus: '专注学习',
+    checklist: '今日清单',
     records: '学习记录',
     content: '内容库',
     stats: '数据统计',
@@ -892,7 +947,7 @@
   };
   const VIEWS = {
     dashboard: viewDashboard,
-    focus: viewFocus,
+    checklist: viewChecklist,
     records: viewRecords,
     content: viewContent,
     stats: viewStats,
@@ -904,7 +959,7 @@
   function render() {
     $('#top-title').textContent = TITLES[current] || '总览';
     $('#top-date').textContent = dateLabel();
-    $('#top-today').textContent = dayMinutes(dk());
+    $('#top-today').textContent = checkCount(dk());
     $('#side-streak').textContent = streak();
     $$('#nav button').forEach((b) => {
       b.classList.toggle('active', b.dataset.view === current);
@@ -912,10 +967,7 @@
       else b.removeAttribute('aria-current');
     });
     $('#view-root').innerHTML = VIEWS[current]();
-    if (current === 'focus') updateTimerUI();
-    document.title = timer.running
-      ? fmtClock(timer.remaining) + ' · 专注中'
-      : '我的学习平台 · Study Hub';
+    document.title = '我的学习平台 · Study Hub';
   }
 
   function setView(v) {
@@ -936,7 +988,7 @@
       (opts.actions ? '<div class="modal-foot">' + opts.actions + '</div>' : '') +
       '</div></div>';
     root.classList.add('open');
-    const first = root.querySelector('input, select, textarea');
+    const first = root.querySelector('input[type="text"], select, textarea');
     if (first && opts.focus !== false) setTimeout(() => first.focus(), 60);
   }
 
@@ -958,7 +1010,39 @@
     }, 2200);
   }
 
-  /* ============================ 记录弹窗 ============================ */
+  /* ============================ 打卡 ============================ */
+  function addCheck(subjectId, topicId, note, date) {
+    date = date || dk();
+    if (topicId) {
+      const dup = state.checks.some((c) => c.date === date && c.topicId === topicId);
+      if (dup) return false;
+    }
+    state.checks.push({
+      id: uid(),
+      date: date,
+      subjectId: subjectId,
+      topicId: topicId || null,
+      note: note || '',
+      ts: Date.now(),
+    });
+    return true;
+  }
+
+  function toggleTopic(id, done) {
+    const f = findTopic(id);
+    if (!f) return;
+    f.topic.done = done;
+    const today = dk();
+    if (done) {
+      addCheck(f.subject.id, id, '');
+    } else {
+      state.checks = state.checks.filter((c) => !(c.date === today && c.topicId === id));
+    }
+    save();
+    render();
+  }
+
+  /* ============================ 补记弹窗 ============================ */
   function openRecordModal(pre) {
     pre = pre || {};
     if (!state.subjects.length) return toast('先在「内容库」添加一个学科');
@@ -966,17 +1050,16 @@
     const body =
       '<div class="form-row two">' +
       '<label class="field"><span>日期</span><input type="date" id="rec-date" value="' + (pre.date || dk()) + '"></label>' +
-      '<label class="field"><span>时长（分钟）</span><input type="number" id="rec-min" min="1" max="600" value="' + (pre.minutes || 25) + '"></label>' +
-      '</div>' +
       '<label class="field"><span>学科</span><select id="rec-subject">' +
       state.subjects.map((s) => '<option value="' + s.id + '"' + (s.id === sid ? ' selected' : '') + '>' + esc(s.icon + ' ' + s.name) + '</option>').join('') +
       '</select></label>' +
-      '<div class="field"><span>学习的主题（可多选）</span><div class="topic-picker" id="rec-topics">' + chipsHtml(sid, pre.topicIds) + '</div></div>' +
+      '</div>' +
+      '<div class="field"><span>完成的主题（可多选，不选则记为「其他学习」1 项）</span><div class="topic-picker" id="rec-topics">' + chipsHtml(sid, pre.topicIds) + '</div></div>' +
       '<label class="field"><span>备注</span><textarea id="rec-note" placeholder="今天学到了什么？一句话也好">' + esc(pre.note || '') + '</textarea></label>' +
-      '<label class="check"><input type="checkbox" id="rec-mark"' + (pre.mark === false ? '' : ' checked') + '> 同时把所选主题标记为已完成</label>';
+      '<label class="check"><input type="checkbox" id="rec-mark" checked> 同时把这些主题标记为已完成</label>';
 
     modal({
-      title: '记录一次学习',
+      title: '补记一项',
       body: body,
       actions: '<button class="btn btn-ghost" data-action="close-modal">取消</button><button class="btn btn-primary" data-action="save-record">保存</button>',
       focus: false,
@@ -985,43 +1068,50 @@
 
   function saveRecord() {
     const dateEl = $('#rec-date');
-    const minEl = $('#rec-min');
     const subEl = $('#rec-subject');
-    if (!dateEl || !minEl || !subEl) return;
+    if (!dateEl || !subEl) return;
 
     const date = dateEl.value;
-    const minutes = Math.round(+minEl.value);
     const subjectId = subEl.value;
     const note = $('#rec-note').value.trim();
     const mark = $('#rec-mark').checked;
     const topicIds = $$('#rec-topics input:checked').map((i) => i.value);
 
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return toast('请选择有效日期');
-    if (!(minutes > 0)) return toast('时长需要大于 0 分钟');
     if (!subjectId) return toast('请选择学科');
 
-    state.sessions.push({
-      id: uid(),
-      date: date,
-      subjectId: subjectId,
-      topicIds: topicIds,
-      minutes: minutes,
-      note: note,
-      createdAt: Date.now(),
-    });
-    if (mark) {
+    let added = 0;
+    if (!topicIds.length) {
+      state.checks.push({ id: uid(), date: date, subjectId: subjectId, topicId: null, note: note, ts: Date.now() });
+      added = 1;
+    } else {
       topicIds.forEach((id) => {
-        const f = findTopic(id);
-        if (f) f.topic.done = true;
+        const dup = state.checks.some((c) => c.date === date && c.topicId === id);
+        if (!dup) {
+          state.checks.push({ id: uid(), date: date, subjectId: subjectId, topicId: id, note: note, ts: Date.now() });
+          added++;
+        }
+        if (mark) {
+          const f = findTopic(id);
+          if (f) f.topic.done = true;
+        }
       });
     }
     save();
     closeModal();
     render();
-    toast('已记录 ' + fmtDur(minutes));
+    toast(added ? '已记录 ' + added + ' 项' : '这些主题今天已经记过了');
   }
 
-  /* ============================ 各种弹窗 ============================ */
+  function delCheck(id) {
+    if (!confirm('删除这条打卡记录？（不会改变主题的完成状态）')) return;
+    state.checks = state.checks.filter((c) => c.id !== id);
+    save();
+    render();
+    toast('已删除记录');
+  }
+
+  /* ============================ 学科 / 模块 / 主题 ============================ */
   function openSubjectModal(edit) {
     const s = edit ? subjectById(edit) : null;
     const body =
@@ -1065,9 +1155,9 @@
   function delSubject(id) {
     const s = subjectById(id);
     if (!s) return;
-    if (!confirm('删除「' + s.name + '」及其 ' + subjectMinutes(id) + ' 分钟学习记录？此操作不可撤销。')) return;
+    if (!confirm('删除「' + s.name + '」及它的 ' + subjectChecks(id) + ' 条打卡记录？此操作不可撤销。')) return;
     state.subjects = state.subjects.filter((x) => x.id !== id);
-    state.sessions = state.sessions.filter((x) => x.subjectId !== id);
+    state.checks = state.checks.filter((x) => x.subjectId !== id);
     save();
     render();
     toast('已删除');
@@ -1102,7 +1192,7 @@
       title: '添加主题',
       body: '<label class="field"><span>主题名称（一行一个，可批量添加）</span>' +
         '<textarea id="topic-names" rows="5" placeholder="波函数与概率诠释\n定态薛定谔方程"></textarea></label>' +
-        '<p class="dim" style="font-size:11.5px">主题是最小学习单元，勾选即代表掌握。</p>',
+        '<p class="dim" style="font-size:11.5px">主题是最小学习单元，也就是清单里的一行，勾掉即完成。</p>',
       actions: '<button class="btn btn-ghost" data-action="close-modal">取消</button>' +
         '<button class="btn btn-primary" data-action="create-topic" data-sub="' + subjectId + '" data-id="' + moduleId + '">保存</button>',
     });
@@ -1136,348 +1226,7 @@
     toast('已删除模块');
   }
 
-  function delSession(id) {
-    if (!confirm('删除这条学习记录？')) return;
-    state.sessions = state.sessions.filter((x) => x.id !== id);
-    save();
-    render();
-    toast('已删除记录');
-  }
-
-  /* ============================ 定时器 ============================ */
-  const timer = {
-    running: false,
-    total: 25 * 60,
-    remaining: 25 * 60,
-    endAt: 0,
-    subjectId: '',
-    topicIds: [],
-  };
-  let tickHandle = null;
-
-  function elapsedSec() {
-    return Math.max(0, timer.total - timer.remaining);
-  }
-
-  function updateTimerUI() {
-    const timeEl = $('#timer-time');
-    const barEl = $('#timer-progress');
-    const stateEl = $('#timer-state');
-    if (timeEl) timeEl.textContent = fmtClock(timer.remaining);
-    if (barEl) {
-      const C = 2 * Math.PI * 122;
-      const frac = timer.total ? elapsedSec() / timer.total : 0;
-      barEl.setAttribute('stroke-dashoffset', (C * (1 - frac)).toFixed(1));
-    }
-    if (stateEl) {
-      stateEl.textContent = timer.running ? '专注中…' : timer.remaining === timer.total ? '准备开始' : '已暂停';
-    }
-    const main = $('.focus-main');
-    if (main) main.classList.toggle('running', timer.running);
-  }
-
-  function startTimer() {
-    if (!state.subjects.length) return toast('先添加一个学科');
-    if (!timer.subjectId) timer.subjectId = state.subjects[0].id;
-    if (timer.remaining <= 0) timer.remaining = timer.total;
-    timer.endAt = Date.now() + timer.remaining * 1000;
-    timer.running = true;
-    current = 'focus';
-    render();
-    toast('开始专注，加油');
-  }
-
-  function pauseTimer() {
-    if (!timer.running) return;
-    timer.remaining = Math.max(0, Math.round((timer.endAt - Date.now()) / 1000));
-    timer.running = false;
-    updateTimerUI();
-    render();
-  }
-
-  function resetTimer() {
-    timer.running = false;
-    timer.remaining = timer.total;
-    timer.topicIds = [];
-    updateTimerUI();
-    render();
-  }
-
-  function completeTimer() {
-    timer.running = false;
-    timer.remaining = 0;
-    updateTimerUI();
-    beep();
-    const minutes = Math.round(timer.total / 60);
-    toast('专注完成！已为你准备好记录');
-    openRecordModal({
-      subjectId: timer.subjectId,
-      topicIds: timer.topicIds,
-      minutes: minutes,
-      date: dk(),
-    });
-    timer.remaining = timer.total;
-    render();
-  }
-
-  function finishEarly() {
-    const sec = elapsedSec();
-    if (sec < 60) {
-      toast('不到 1 分钟，先不算啦');
-      return;
-    }
-    const minutes = Math.max(1, Math.round(sec / 60));
-    const snapshot = { subjectId: timer.subjectId, topicIds: timer.topicIds.slice() };
-    timer.running = false;
-    timer.remaining = timer.total;
-    render();
-    openRecordModal({ subjectId: snapshot.subjectId, topicIds: snapshot.topicIds, minutes: minutes, date: dk() });
-  }
-
-  function tick() {
-    if (!timer.running) return;
-    const rem = Math.round((timer.endAt - Date.now()) / 1000);
-    timer.remaining = Math.max(0, rem);
-    updateTimerUI();
-    if (rem <= 0) completeTimer();
-  }
-
-  function beep() {
-    try {
-      const AC = window.AudioContext || window.webkitAudioContext;
-      if (!AC) return;
-      const ctx = new AC();
-      [0, 0.18].forEach((delay) => {
-        const osc = ctx.createOscillator();
-        const gain = ctx.createGain();
-        osc.connect(gain);
-        gain.connect(ctx.destination);
-        osc.type = 'sine';
-        osc.frequency.value = delay ? 1046 : 784;
-        const t0 = ctx.currentTime + delay;
-        gain.gain.setValueAtTime(0.0001, t0);
-        gain.gain.exponentialRampToValueAtTime(0.22, t0 + 0.02);
-        gain.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.35);
-        osc.start(t0);
-        osc.stop(t0 + 0.4);
-      });
-      setTimeout(() => ctx.close && ctx.close(), 1200);
-    } catch (e) {
-      /* 忽略：部分浏览器需要用户手势才能播放声音 */
-    }
-  }
-
-  /* ============================ 事件 ============================ */
-  function onClick(e) {
-    const el = e.target.closest('[data-action]');
-    if (!el) return;
-    if (el.tagName === 'INPUT' || el.tagName === 'SELECT' || el.tagName === 'TEXTAREA') return;
-
-    const a = el.dataset.action;
-    const id = el.dataset.id;
-
-    switch (a) {
-      case 'nav':
-        setView(el.dataset.view);
-        break;
-      case 'close-modal':
-        closeModal();
-        break;
-      case 'open-record':
-        openRecordModal();
-        break;
-      case 'start-focus':
-        if (id) {
-          timer.subjectId = id;
-          timer.topicIds = [];
-        }
-        setView('focus');
-        break;
-
-      /* ---- 内容库 ---- */
-      case 'toggle-module':
-        if (openModules.has(id)) openModules.delete(id);
-        else openModules.add(id);
-        render();
-        break;
-      case 'expand-all': {
-        const allOpen = state.subjects.every((s) => s.modules.every((m) => openModules.has(m.id)));
-        state.subjects.forEach((s) =>
-          s.modules.forEach((m) => (allOpen ? openModules.delete(m.id) : openModules.add(m.id)))
-        );
-        render();
-        break;
-      }
-      case 'add-subject':
-        openSubjectModal(null);
-        break;
-      case 'edit-subject':
-        openSubjectModal(id);
-        break;
-      case 'update-subject':
-        createSubject(id);
-        break;
-      case 'create-subject':
-        createSubject(null);
-        break;
-      case 'del-subject':
-        delSubject(id);
-        break;
-      case 'add-module':
-        openModuleModal(id);
-        break;
-      case 'create-module':
-        createModule(el.dataset.sub);
-        break;
-      case 'del-module':
-        delModule(el.dataset.sub, id);
-        break;
-      case 'add-topic':
-        openTopicModal(el.dataset.sub, id);
-        break;
-      case 'create-topic':
-        createTopic(el.dataset.sub, id);
-        break;
-
-      /* ---- 记录 ---- */
-      case 'save-record':
-        saveRecord();
-        break;
-      case 'del-session':
-        delSession(id);
-        break;
-
-      /* ---- 定时器 ---- */
-      case 'timer-toggle':
-        if (timer.running) pauseTimer();
-        else startTimer();
-        break;
-      case 'timer-reset':
-        resetTimer();
-        break;
-      case 'timer-finish':
-        finishEarly();
-        break;
-      case 'set-duration': {
-        if (timer.running) {
-          toast('先暂停再调整时长');
-          break;
-        }
-        const m = +el.dataset.min;
-        timer.total = m * 60;
-        timer.remaining = timer.total;
-        render();
-        break;
-      }
-
-      /* ---- 设置 ---- */
-      case 'save-settings': {
-        const name = $('#set-name').value.trim() || '同学';
-        const goal = clamp(Math.round(+$('#set-goal').value || 90), 10, 720);
-        state.profile.name = name;
-        state.profile.dailyGoal = goal;
-        save();
-        render();
-        toast('设置已保存');
-        break;
-      }
-      case 'export':
-        exportData();
-        break;
-      case 'copy-backup':
-        copyBackup();
-        break;
-      case 'paste-import':
-        openPasteImport();
-        break;
-      case 'do-paste-import':
-        doPasteImport();
-        break;
-      case 'import':
-        $('#import-file').click();
-        break;
-      case 'reset':
-        resetAll();
-        break;
-      default:
-        break;
-    }
-  }
-
-  function onChange(e) {
-    const el = e.target;
-
-    if (el.id === 'import-file') {
-      const f = el.files && el.files[0];
-      if (f) importData(f);
-      el.value = '';
-      return;
-    }
-
-    if (el.dataset && el.dataset.action === 'toggle-topic') {
-      const f = findTopic(el.dataset.id);
-      if (f) {
-        f.topic.done = el.checked;
-        save();
-        render();
-      }
-      return;
-    }
-
-    if (el.classList && el.classList.contains('chip')) return;
-
-    if (el.id === 'rec-subject') {
-      $('#rec-topics').innerHTML = chipsHtml(el.value, []);
-      return;
-    }
-
-    if (el.id === 'focus-subject') {
-      timer.subjectId = el.value;
-      timer.topicIds = [];
-      $('#focus-topics').innerHTML = chipsHtml(el.value, []);
-      const tag = $('.focus-tag');
-      if (tag) {
-        const s = subjectById(el.value);
-        tag.textContent = s ? s.icon + ' ' + s.name : '未选择学科';
-      }
-      return;
-    }
-
-    if (el.id === 'focus-min') {
-      const m = clamp(Math.round(+el.value || 25), 1, 600);
-      timer.total = m * 60;
-      if (!timer.running) timer.remaining = timer.total;
-      updateTimerUI();
-      return;
-    }
-
-    if (el.closest && el.closest('#focus-topics') && el.type === 'checkbox') {
-      timer.topicIds = $$('#focus-topics input:checked').map((i) => i.value);
-      el.closest('.chip').classList.toggle('on', el.checked);
-    }
-  }
-
-  function onChipChange(e) {
-    const chip = e.target.closest('.chip');
-    if (chip) chip.classList.toggle('on', e.target.checked);
-  }
-
   /* ============================ 备份 / 恢复 ============================ */
-  function timeAgo(ts) {
-    const diff = Date.now() - ts;
-    if (diff < 3600000) return '刚刚';
-    const day = Math.floor(diff / 86400000);
-    if (day < 1) return '今天';
-    if (day === 1) return '昨天';
-    if (day < 30) return day + ' 天前';
-    return Math.floor(day / 30) + ' 个月前';
-  }
-
-  function backupHint() {
-    const t = state.profile && state.profile.lastBackupAt;
-    return t ? '上次备份：' + timeAgo(t) : '还没有备份过';
-  }
-
   function markBackup() {
     state.profile.lastBackupAt = Date.now();
     save();
@@ -1533,10 +1282,10 @@
   }
 
   function applyImported(data) {
-    data.profile = Object.assign({ name: '同学', dailyGoal: 90 }, data.profile || {});
+    data.profile = Object.assign({ name: '同学' }, data.profile || {});
     data.profile.lastBackupAt = Date.now();
     localStorage.setItem(STORE_KEY, JSON.stringify(data));
-    state = loadState();
+    state = normalize(loadState()) || seedState();
     openModules.clear();
     state.subjects.forEach(function (s) {
       if (s.modules[0]) openModules.add(s.modules[0].id);
@@ -1549,8 +1298,8 @@
       title: '粘贴备份导入',
       body:
         '<label class="field"><span>把之前复制的备份文本粘贴到这里</span>' +
-        '<textarea id="paste-box" rows="8" placeholder=\'以 {"version":2 开头的一整段文本\'></textarea></label>' +
-        '<p class="dim" style="font-size:11.5px">导入会覆盖这台设备上的全部数据（新增的学科、记录都会一起恢复）。</p>',
+        '<textarea id="paste-box" rows="8" placeholder=\'以 {"version":3 开头的一整段文本\'></textarea></label>' +
+        '<p class="dim" style="font-size:11.5px">导入会覆盖这台设备上的全部数据（学科、打卡记录都会一起恢复）。</p>',
       actions:
         '<button class="btn btn-ghost" data-action="close-modal">取消</button>' +
         '<button class="btn btn-primary" data-action="do-paste-import">导入</button>',
@@ -1593,7 +1342,7 @@
   }
 
   function resetAll() {
-    if (!confirm('确定清空全部学习数据？建议先导出备份。')) return;
+    if (!confirm('确定清空全部学习数据？建议先备份。')) return;
     if (!confirm('真的确定吗？这个操作无法撤销。')) return;
     localStorage.removeItem(STORE_KEY);
     state = seedState();
@@ -1604,6 +1353,142 @@
     toast('已重置为初始课程');
   }
 
+  /* ============================ 事件 ============================ */
+  function onClick(e) {
+    const el = e.target.closest('[data-action]');
+    if (!el) return;
+    if (el.tagName === 'INPUT' || el.tagName === 'SELECT' || el.tagName === 'TEXTAREA') return;
+
+    const a = el.dataset.action;
+    const id = el.dataset.id;
+
+    switch (a) {
+      case 'nav':
+        setView(el.dataset.view);
+        break;
+      case 'go-checklist':
+        setView('checklist');
+        break;
+      case 'go-content':
+        setView('content');
+        break;
+      case 'close-modal':
+        closeModal();
+        break;
+      case 'open-record':
+        openRecordModal();
+        break;
+
+      case 'toggle-module':
+        if (openModules.has(id)) openModules.delete(id);
+        else openModules.add(id);
+        render();
+        break;
+      case 'expand-all': {
+        const allOpen = state.subjects.every((s) => s.modules.every((m) => openModules.has(m.id)));
+        state.subjects.forEach((s) =>
+          s.modules.forEach((m) => (allOpen ? openModules.delete(m.id) : openModules.add(m.id)))
+        );
+        render();
+        break;
+      }
+      case 'add-subject':
+        openSubjectModal(null);
+        break;
+      case 'edit-subject':
+        openSubjectModal(id);
+        break;
+      case 'update-subject':
+        createSubject(id);
+        break;
+      case 'create-subject':
+        createSubject(null);
+        break;
+      case 'del-subject':
+        delSubject(id);
+        break;
+      case 'add-module':
+        openModuleModal(id);
+        break;
+      case 'create-module':
+        createModule(el.dataset.sub);
+        break;
+      case 'del-module':
+        delModule(el.dataset.sub, id);
+        break;
+      case 'add-topic':
+        openTopicModal(el.dataset.sub, id);
+        break;
+      case 'create-topic':
+        createTopic(el.dataset.sub, id);
+        break;
+
+      case 'save-record':
+        saveRecord();
+        break;
+      case 'del-check':
+        delCheck(id);
+        break;
+
+      case 'save-settings': {
+        const name = $('#set-name').value.trim() || '同学';
+        const goal = clamp(Math.round(+$('#set-goal').value || 3), 1, 50);
+        state.profile.name = name;
+        state.profile.dailyGoalItems = goal;
+        save();
+        render();
+        toast('设置已保存');
+        break;
+      }
+      case 'export':
+        exportData();
+        break;
+      case 'copy-backup':
+        copyBackup();
+        break;
+      case 'paste-import':
+        openPasteImport();
+        break;
+      case 'do-paste-import':
+        doPasteImport();
+        break;
+      case 'import':
+        $('#import-file').click();
+        break;
+      case 'reset':
+        resetAll();
+        break;
+      default:
+        break;
+    }
+  }
+
+  function onChange(e) {
+    const el = e.target;
+
+    if (el.id === 'import-file') {
+      const f = el.files && el.files[0];
+      if (f) importData(f);
+      el.value = '';
+      return;
+    }
+
+    if (el.dataset && el.dataset.action === 'toggle-topic') {
+      toggleTopic(el.dataset.id, el.checked);
+      return;
+    }
+
+    if (el.id === 'rec-subject') {
+      $('#rec-topics').innerHTML = chipsHtml(el.value, []);
+      return;
+    }
+
+    if (el.closest && el.closest('.topic-picker') && el.type === 'checkbox') {
+      const chip = el.closest('.chip');
+      if (chip) chip.classList.toggle('on', el.checked);
+    }
+  }
+
   /* ============================ 启动 ============================ */
   function init() {
     const q = new URLSearchParams(location.search);
@@ -1612,14 +1497,12 @@
     if (q.get('view') && VIEWS[q.get('view')]) current = q.get('view');
 
     if (!state.subjects.length) state = seedState();
-    timer.subjectId = state.subjects[0] ? state.subjects[0].id : '';
     state.subjects.forEach((s) => {
       if (s.modules[0]) openModules.add(s.modules[0].id);
     });
 
     document.addEventListener('click', onClick);
     document.addEventListener('change', onChange);
-    document.addEventListener('change', onChipChange);
     document.addEventListener('keydown', (e) => {
       if (e.key === 'Escape') closeModal();
     });
@@ -1630,8 +1513,6 @@
     });
 
     render();
-    tickHandle = setInterval(tick, 250);
-    window.addEventListener('beforeunload', () => clearInterval(tickHandle));
     if (DEMO) setTimeout(() => toast('演示模式：这里的数据不会保存'), 500);
   }
 

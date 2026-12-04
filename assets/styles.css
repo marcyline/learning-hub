@@ -1711,3 +1711,136 @@ select {
     }
   }
 }
+
+/* ---------- 清单模式 ---------- */
+.plan-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+  gap: 18px;
+  align-items: start;
+}
+
+.plan-card {
+  border-color: color-mix(in srgb, var(--c) 22%, var(--line));
+}
+
+.plan-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--line);
+  margin-bottom: 6px;
+}
+
+.plan-title {
+  flex: 1;
+  min-width: 0;
+}
+
+.plan-title h3 {
+  font-size: 15px;
+}
+
+.plan-title p {
+  font-size: 11.5px;
+  margin-top: 2px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.plan-count {
+  text-align: right;
+  line-height: 1.15;
+}
+
+.plan-count b {
+  display: block;
+  font-size: 21px;
+  color: var(--c);
+  font-variant-numeric: tabular-nums;
+}
+
+.plan-count small {
+  font-size: 10.5px;
+  color: var(--dim);
+}
+
+.chk-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.chk {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  padding: 11px 8px;
+  border-radius: 11px;
+  cursor: pointer;
+  transition: background 0.15s;
+}
+
+.chk:hover {
+  background: rgba(255, 255, 255, 0.04);
+}
+
+.chk input {
+  appearance: none;
+  width: 20px;
+  height: 20px;
+  margin: 0;
+  border-radius: 7px;
+  border: 1.5px solid #3a4356;
+  flex: none;
+  position: relative;
+  cursor: pointer;
+  transition: background 0.18s, border-color 0.18s;
+}
+
+.chk input:checked {
+  background: var(--c);
+  border-color: var(--c);
+}
+
+.chk input:checked::after {
+  content: "";
+  position: absolute;
+  left: 5.5px;
+  top: 2px;
+  width: 5px;
+  height: 10px;
+  border-right: 2px solid #0b0d14;
+  border-bottom: 2px solid #0b0d14;
+  transform: rotate(40deg);
+}
+
+.chk span {
+  font-size: 13.5px;
+  line-height: 1.45;
+}
+
+.chk.done span {
+  color: var(--dim);
+  text-decoration: line-through;
+  text-decoration-color: rgba(255, 255, 255, 0.24);
+}
+
+.plan-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+  font-size: 11.5px;
+}
+
+@media (max-width: 520px) {
+  .plan-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
