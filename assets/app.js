@@ -852,15 +852,20 @@
       '<button class="btn btn-primary btn-sm" data-action="save-settings">保存</button></div>' +
       '</div>' +
 
-      '<div class="card"><div class="card-head"><h3>数据备份</h3></div>' +
-      '<p class="dim" style="font-size:12px;line-height:1.7">所有数据都保存在这个浏览器里（localStorage）。换电脑、清缓存前，记得先导出备份。</p>' +
+      '<div class="card"><div class="card-head"><h3>数据备份</h3><span class="sub">' + backupHint() + '</span></div>' +
+      '<p class="dim" style="font-size:12px;line-height:1.7">数据只存在<b>这个浏览器</b>的本地存储里。换设备、清缓存、换浏览器之前，先备份一份。</p>' +
       '<div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:16px">' +
-      '<button class="btn" data-action="export">导出备份</button>' +
-      '<button class="btn" data-action="import">导入备份</button>' +
+      '<button class="btn btn-primary" data-action="copy-backup">复制备份文本</button>' +
+      '<button class="btn" data-action="export">下载备份文件</button>' +
+      '</div>' +
+      '<div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:10px">' +
+      '<button class="btn" data-action="paste-import">粘贴导入</button>' +
+      '<button class="btn" data-action="import">从文件导入</button>' +
       '<button class="btn btn-ghost" data-action="reset" style="color:#fb7185">清空全部数据</button>' +
       '</div>' +
+      '<p class="dim" style="font-size:11px;line-height:1.7;margin-top:12px">「复制备份文本」可以直接存进备忘录、微信收藏，或上传网盘；换设备后打开新地址，用「粘贴导入」贴回来即可。</p>' +
       '<input type="file" id="import-file" accept=".json,application/json" style="display:none">' +
-      '<p class="dim" style="font-size:11px;margin-top:14px">当前：' + state.subjects.length + ' 个学科 / ' + state.sessions.length + ' 条记录 / 建站于 ' + shortDate(dk(new Date(state.createdAt || Date.now()))) + '</p>' +
+      '<p class="dim" style="font-size:11px;margin-top:8px">当前：' + state.subjects.length + ' 个学科 / ' + state.sessions.length + ' 条记录 / 建站于 ' + shortDate(dk(new Date(state.createdAt || Date.now()))) + '</p>' +
       '</div>' +
 
       phoneCard +
@@ -1379,6 +1384,15 @@
       case 'export':
         exportData();
         break;
+      case 'copy-backup':
+        copyBackup();
+        break;
+      case 'paste-import':
+        openPasteImport();
+        break;
+      case 'do-paste-import':
+        doPasteImport();
+        break;
       case 'import':
         $('#import-file').click();
         break;
@@ -1448,7 +1462,27 @@
     if (chip) chip.classList.toggle('on', e.target.checked);
   }
 
-  /* ============================ 导入导出 ============================ */
+  /* ============================ 备份 / 恢复 ============================ */
+  function timeAgo(ts) {
+    const diff = Date.now() - ts;
+    if (diff < 3600000) return '刚刚';
+    const day = Math.floor(diff / 86400000);
+    if (day < 1) return '今天';
+    if (day === 1) return '昨天';
+    if (day < 30) return day + ' 天前';
+    return Math.floor(day / 30) + ' 个月前';
+  }
+
+  function backupHint() {
+    const t = state.profile && state.profile.lastBackupAt;
+    return t ? '上次备份：' + timeAgo(t) : '还没有备份过';
+  }
+
+  function markBackup() {
+    state.profile.lastBackupAt = Date.now();
+    save();
+  }
+
   function exportData() {
     const blob = new Blob([JSON.stringify(state, null, 2)], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
@@ -1459,7 +1493,87 @@
     a.click();
     a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 2000);
-    toast('备份已下载');
+    markBackup();
+    render();
+    toast('备份文件已下载');
+  }
+
+  function copyBackup() {
+    const text = JSON.stringify(state);
+    markBackup();
+    const done = function () {
+      render();
+      toast('备份文本已复制，存到备忘录或网盘即可');
+    };
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(done, function () {
+        render();
+        showBackupText(text);
+      });
+    } else {
+      render();
+      showBackupText(text);
+    }
+  }
+
+  function showBackupText(text) {
+    modal({
+      title: '备份文本',
+      body:
+        '<p class="dim" style="font-size:12px;margin-bottom:10px">自动复制没成功，请点一下下面的框，全选后复制。</p>' +
+        '<textarea id="backup-raw" rows="9" style="font-family:ui-monospace,Consolas,monospace;font-size:11px;line-height:1.5">' + esc(text) + '</textarea>',
+      actions: '<button class="btn btn-primary" data-action="close-modal">关闭</button>',
+      focus: false,
+    });
+    const ta = $('#backup-raw');
+    if (ta) {
+      ta.focus();
+      ta.select();
+    }
+  }
+
+  function applyImported(data) {
+    data.profile = Object.assign({ name: '同学', dailyGoal: 90 }, data.profile || {});
+    data.profile.lastBackupAt = Date.now();
+    localStorage.setItem(STORE_KEY, JSON.stringify(data));
+    state = loadState();
+    openModules.clear();
+    state.subjects.forEach(function (s) {
+      if (s.modules[0]) openModules.add(s.modules[0].id);
+    });
+    render();
+  }
+
+  function openPasteImport() {
+    modal({
+      title: '粘贴备份导入',
+      body:
+        '<label class="field"><span>把之前复制的备份文本粘贴到这里</span>' +
+        '<textarea id="paste-box" rows="8" placeholder=\'以 {"version":2 开头的一整段文本\'></textarea></label>' +
+        '<p class="dim" style="font-size:11.5px">导入会覆盖这台设备上的全部数据（新增的学科、记录都会一起恢复）。</p>',
+      actions:
+        '<button class="btn btn-ghost" data-action="close-modal">取消</button>' +
+        '<button class="btn btn-primary" data-action="do-paste-import">导入</button>',
+      focus: false,
+    });
+  }
+
+  function doPasteImport() {
+    const box = $('#paste-box');
+    if (!box) return;
+    const raw = box.value.trim();
+    if (!raw) return toast('还没有粘贴内容');
+    let data;
+    try {
+      data = JSON.parse(raw);
+      if (!data || !Array.isArray(data.subjects) || !data.subjects.length) throw new Error('bad');
+    } catch (e) {
+      return toast('导入失败：内容不是有效的备份');
+    }
+    if (!confirm('导入会覆盖当前全部数据，确定继续？')) return;
+    applyImported(data);
+    closeModal();
+    toast('导入成功');
   }
 
   function importData(file) {
@@ -1469,9 +1583,7 @@
         const data = JSON.parse(String(reader.result));
         if (!data || !Array.isArray(data.subjects) || !data.subjects.length) throw new Error('格式不对');
         if (!confirm('导入会覆盖当前全部数据，确定继续？')) return;
-        localStorage.setItem(STORE_KEY, JSON.stringify(data));
-        state = loadState();
-        render();
+        applyImported(data);
         toast('导入成功');
       } catch (err) {
         toast('导入失败：文件格式不正确');
