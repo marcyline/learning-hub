@@ -28,21 +28,42 @@
 
 之后从桌面图标进入，是没有地址栏的全屏窗口，用起来和 App 一样。
 
-### 3. 不在家也想看（公网）
+### 3. 不在家也能看（Tailscale，私有 · 推荐）
 
-把整个 `learning-hub` 文件夹交给静态托管服务，手机用流量也能打开：
+Tailscale 把手机和家里电脑放进同一个虚拟局域网，出门用 4G 也能访问，**完全不公开**。
+
+**电脑端（一次性）**
+
+1. 双击 `安装 Tailscale.bat`，UAC 弹窗点「是」。
+2. 浏览器打开 Tailscale 登录页，用 **GitHub 账号**登录（手机端必须用同一个账号）。
+3. 登录完成后窗口会打印电脑的 Tailscale 地址，形如 `100.101.102.103`。
+
+**手机端（一次性）**
+
+1. 装 Tailscale：iOS 用外区 App Store（国区搜不到），安卓可以从官网下 APK，或应用商店搜。
+2. 登录**同一个账号**。
+
+**日常使用**
+
+1. 电脑双击 `手机访问.bat`，保持窗口开着。
+2. 手机浏览器打开 `http://<电脑 Tailscale 地址>:8080`。
+3. 「添加到主屏幕」，以后点图标直接进。
+
+> 电脑关机、或关掉那个黑窗口，手机就连不上——这是"自己的电脑当服务器"的代价。
+
+### 4. 想要一个公开网址（不推荐）
+
+如果哪天你接受"知道网址的人都能打开"，可以把整个 `learning-hub` 文件夹交给静态托管：
 
 | 方式 | 说明 |
 | --- | --- |
 | Cloudflare Pages / Vercel / Netlify | 注册后把文件夹直接拖进去，几十秒生成 `https://xxx.pages.dev` 这类网址，免费 |
-| GitHub Pages | 把文件夹推到仓库，Settings → Pages 里开启 |
-| 自己的服务器 / NAS | 丢进任意静态目录即可（nginx、`python -m http.server` 都行） |
-
-上传时**整个文件夹一起传**，`index.html`、`assets/`、`manifest.webmanifest` 的相对位置不要改。
+| GitHub Pages | **免费账号只能用公开仓库**，而且发布出来的站点一律公开（私有发布是 Enterprise 功能） |
+| 自己的服务器 / NAS | 丢进任意静态目录即可 |
 
 注意：公网地址是浏览器里的另一套存储，和本地、局域网的进度是分开的（见下面「数据存在哪」）。
 
-### 4. 关于同步
+### 5. 关于同步
 
 - 电脑（`file://` 打开）一份数据，手机（`http://192.168.x.x` 打开）另一份，**不会自动同步**。
 - 想让两边一致：在电脑上「设置 → 导出备份」，把 JSON 发到手机（微信/邮件），手机打开后「设置 → 导入备份」。
@@ -102,6 +123,27 @@ index.html?demo=1
 
 会生成 45 天的模拟记录，但**不会写入**你的真实数据，刷新就没了。`preview.png` 就是演示模式下的截图。
 
+## 代码备份（GitHub 私有仓库）
+
+代码已经推到私有仓库：`https://github.com/marcyline/learning-hub`（只有自己可见，**没有开启 Pages**）。
+
+以后再改代码想备份：
+
+```powershell
+cd C:\C-AI专用文件夹\learning-hub
+..\tools\git\cmd\git.exe add -A
+..\tools\git\cmd\git.exe commit -m "更新说明"
+..\tools\git\cmd\git.exe push
+```
+
+拉取/推送走的是 HTTPS，网络不通时临时挂上代理即可：
+
+```powershell
+$env:HTTPS_PROXY = "http://127.0.0.1:8890"
+```
+
+（本机的 git 和 gh 是免安装便携版，放在 `C:\C-AI专用文件夹\tools\`，不进仓库。）
+
 ## 文件结构
 
 ```
@@ -112,6 +154,7 @@ learning-hub/
 ├─ 打开学习平台.bat           双击本地打开（file://）
 ├─ 手机访问.bat               双击启动局域网服务，手机用 Wi-Fi 访问
 ├─ 允许防火墙（管理员）.bat     手机连不上时放行 8080 端口
+├─ 安装 Tailscale.bat         一次性的远程访问安装脚本
 ├─ serve.ps1                 局域网服务（零依赖，PowerShell 实现）
 ├─ assets/
 │  ├─ styles.css             样式（暗色主题、响应式）
