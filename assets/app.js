@@ -558,7 +558,7 @@
       '<h1>' + (today ? '今天已完成 <em>' + today + '</em> 项' : '今天，还没开始') + '</h1>' +
       '<p class="lede">' + heroLine + '　·　每日目标 ' + goal + ' 项</p>' +
       '<div class="hero-actions">' +
-      '<button class="btn btn-primary" data-action="go-checklist">去清单打卡</button>' +
+      '<button class="btn btn-primary" data-action="go-content">去内容库打卡</button>' +
       '<button class="btn" data-action="open-record">补记一项</button>' +
       '</div></div>' +
       '<div class="hero-ring">' + ring(pct, 128, '#a78bfa', 10) +
@@ -630,62 +630,12 @@
   }
 
   /* ============================ 视图：清单 ============================ */
-  function viewChecklist() {
-    const goal = state.profile.dailyGoalItems || 3;
-    const today = checkCount(dk());
-    const pct = goal ? clamp((today / goal) * 100, 0, 100) : 0;
 
-    const cards = state.subjects
-      .map((s) => {
-        const cur = currentModule(s);
-        const st = subjStat(s);
-        const todayN = daySubjectChecks(dk())[s.id] || 0;
-        const head =
-          '<header class="plan-head">' +
-          '<div class="subj-ico" style="--c:' + s.color + '">' + esc(s.icon) + '</div>' +
-          '<div class="plan-title"><h3>' + esc(s.name) + '</h3>' +
-          '<p class="dim">' + (cur ? '当前模块：' + esc(cur.name) : '全部模块完成') + '</p></div>' +
-          '<div class="plan-count"><b>' + todayN + '</b><small>今日项</small></div>' +
-          '</header>';
 
-        if (!cur) {
-          return '<article class="card plan-card" style="--c:' + s.color + '">' + head +
-            '<div class="empty">这个学科已经全部完成 🎉</div></article>';
-        }
+  /* ============================ 记录区块（放在统计页） ============================ */
+  let showAllRecords = false;
 
-        const rows = cur.topics.map((t) => chkRow(s, t)).join('');
-        const rest = s.modules.filter((m) => m !== cur && m.topics.some((t) => !t.done)).length;
-
-        return (
-          '<article class="card plan-card" style="--c:' + s.color + '">' + head +
-          '<div class="chk-list">' + rows + '</div>' +
-          '<footer class="plan-foot">' +
-          '<span class="dim">' + st.done + '/' + st.total + ' 已完成' + (rest ? ' · 后面还有 ' + rest + ' 个模块' : '') + '</span>' +
-          '<button class="btn btn-ghost btn-sm" data-action="go-content">查看全部主题</button>' +
-          '</footer></article>'
-        );
-      })
-      .join('');
-
-    return (
-      '<div class="hero plan-hero">' +
-      '<div>' +
-      '<p class="eyebrow">' + dateLabel() + '</p>' +
-      '<h1>今天完成 <em>' + today + '</em> 项</h1>' +
-      '<p class="lede">目标 ' + goal + ' 项 · 连续 ' + streak() + ' 天 · 勾掉一项就算一次学习</p>' +
-      '<div class="hero-actions">' +
-      '<button class="btn" data-action="open-record">补记一项</button>' +
-      '</div></div>' +
-      '<div class="hero-ring">' + ring(pct, 128, '#a78bfa', 10) +
-      '<div class="center"><b>' + Math.round(pct) + '%</b><small>今日目标</small></div></div>' +
-      '</div>' +
-
-      '<div class="plan-grid">' + cards + '</div>'
-    );
-  }
-
-  /* ============================ 视图：记录 ============================ */
-  function viewRecords() {
+  function recordsBlock() {
     const sorted = state.checks
       .slice()
       .sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : (b.ts || 0) - (a.ts || 0)));
@@ -700,8 +650,10 @@
       index[c.date].items.push(c);
     });
 
-    const body = groups.length
-      ? groups
+    const shown = showAllRecords ? groups : groups.slice(0, 7);
+
+    const body = shown.length
+      ? shown
           .map((g) => {
             const d = parseDk(g.date);
             return (
@@ -712,14 +664,22 @@
             );
           })
           .join('')
-      : '<div class="empty">还没有任何打卡记录</div>';
+      : '<div class="empty">还没有任何打卡记录，去「内容库」勾掉第一项吧</div>';
+
+    const more =
+      groups.length > 7
+        ? '<div style="text-align:center;margin-top:14px"><button class="btn btn-sm" data-action="toggle-records">' +
+          (showAllRecords ? '只看最近 7 天' : '显示全部（共 ' + groups.length + ' 天）') +
+          '</button></div>'
+        : '';
 
     return (
-      '<div class="card" style="display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap">' +
-      '<div><h3>全部打卡</h3><p class="dim" style="font-size:12px">共 ' + state.checks.length + ' 项 · 每天按项数统计，不看时长</p></div>' +
-      '<button class="btn btn-primary" data-action="open-record">＋ 补记一项</button>' +
-      '</div>' +
-      '<div class="card">' + body + '</div>'
+      '<div class="card"><div class="card-head"><h3>打卡记录</h3>' +
+      '<div style="display:flex;gap:10px;align-items:center">' +
+      '<span class="sub">共 ' + state.checks.length + ' 项</span>' +
+      '<button class="btn btn-sm" data-action="open-record">＋ 补记</button></div></div>' +
+      body + more +
+      '</div>'
     );
   }
 
@@ -731,11 +691,14 @@
     const total = m.topics.length;
     const pct = total ? (done / total) * 100 : 0;
     const isOpen = openModules.has(m.id);
+    const cur = currentModule(s);
+    const isCurrent = cur && cur.id === m.id;
     return (
-      '<div class="module' + (isOpen ? ' open' : '') + '">' +
+      '<div class="module' + (isOpen ? ' open' : '') + (isCurrent ? ' current' : '') + '">' +
       '<div class="mod-head">' +
       '<button class="mod-toggle" data-action="toggle-module" data-id="' + m.id + '">' +
       '<span class="chev">▶</span><span>' + esc(m.name) + '</span>' +
+      (isCurrent ? '<span class="cur-tag">当前</span>' : '') +
       '<span class="cnt">' + done + '/' + total + '</span>' +
       '<span class="track" style="width:46px;margin:0 0 0 4px"><i style="width:' + pct.toFixed(0) + '%;background:' + s.color + '"></i></span>' +
       '</button>' +
@@ -746,7 +709,7 @@
       (m.topics
         .map(
           (t) =>
-            '<label class="topic' + (t.done ? ' done' : '') + '" style="--c:' + s.color + '">' +
+            '<label class="chk' + (t.done ? ' done' : '') + '" style="--c:' + s.color + '">' +
             '<input type="checkbox" data-action="toggle-topic" data-id="' + t.id + '"' + (t.done ? ' checked' : '') + '>' +
             '<span>' + esc(t.name) + '</span></label>'
         )
@@ -757,6 +720,7 @@
 
   function subjectCard(s) {
     const st = subjStat(s);
+    const todayN = daySubjectChecks(dk())[s.id] || 0;
     return (
       '<article class="card subject-card" style="--c:' + s.color + '">' +
       '<header class="sc-head">' +
@@ -764,7 +728,7 @@
       '<div class="sc-titles"><h3>' + esc(s.name) + '</h3><p>' + esc(s.desc || '　') + '</p></div>' +
       '<div>' + ring(st.pct, 46, s.color, 5) + '</div>' +
       '</header>' +
-      '<div class="sc-meta"><span>' + st.done + '/' + st.total + ' 项</span><span>' + s.modules.length + ' 个模块</span><span>打卡 ' + subjectChecks(s.id) + ' 次</span></div>' +
+      '<div class="sc-meta"><span>' + st.done + '/' + st.total + ' 项</span><span>今日 +' + todayN + '</span><span>累计打卡 ' + subjectChecks(s.id) + ' 次</span></div>' +
       '<div class="modules">' + (s.modules.map((m) => moduleBlock(s, m)).join('') || '<div class="empty">还没有模块</div>') + '</div>' +
       '<footer class="sc-foot">' +
       '<button data-action="add-module" data-id="' + s.id + '">＋ 模块</button>' +
@@ -778,11 +742,14 @@
   function viewContent() {
     const topicTotal = state.subjects.reduce((a, s) => a + subjStat(s).total, 0);
     const doneTotal = state.subjects.reduce((a, s) => a + subjStat(s).done, 0);
+    const today = checkCount(dk());
+    const goal = state.profile.dailyGoalItems || 3;
     return (
       '<div class="card" style="display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap">' +
       '<div><h3>' + state.subjects.length + ' 个学科 · ' + topicTotal + ' 个主题</h3>' +
-      '<p class="dim" style="font-size:12px">已掌握 ' + doneTotal + ' 个 · 勾选会同时记录到今天，后续可随时增加学科</p></div>' +
+      '<p class="dim" style="font-size:12px">已掌握 ' + doneTotal + ' 个 · 今天完成 ' + today + '/' + goal + ' 项 · 连续 ' + streak() + ' 天 · 勾一项就是一次打卡</p></div>' +
       '<div style="display:flex;gap:8px"><button class="btn btn-ghost btn-sm" data-action="expand-all">全部展开</button>' +
+      '<button class="btn btn-sm" data-action="open-record">补记</button>' +
       '<button class="btn btn-primary" data-action="add-subject">＋ 添加学科</button></div>' +
       '</div>' +
       '<div class="subject-grid">' + state.subjects.map(subjectCard).join('') + '</div>'
@@ -813,11 +780,13 @@
 
     return (
       '<div class="stat-grid">' +
-      '<div class="stat"><div class="k">✅ 累计完成</div><div class="v">' + total + '<small>项</small></div><div class="d">共 ' + state.checks.length + ' 条打卡</div></div>' +
+      '<div class="stat"><div class="k">✅ 累计完成</div><div class="v">' + total + '<small>项</small></div><div class="d">全部学科合计</div></div>' +
       '<div class="stat"><div class="k">📈 有记录的天数</div><div class="v">' + activeDays + '<small>天</small></div><div class="d">平均每天 ' + avg.toFixed(1) + ' 项</div></div>' +
       '<div class="stat"><div class="k">🎯 达标天数</div><div class="v">' + hitDays + '<small>天</small></div><div class="d">每日目标 ' + goal + ' 项</div></div>' +
       '<div class="stat"><div class="k">🔥 当前连续</div><div class="v">' + streak() + '<small>天</small></div><div class="d">保持住</div></div>' +
       '</div>' +
+
+      recordsBlock() +
 
       '<div class="card"><div class="card-head"><h3>打卡热力图</h3><span class="sub">最近一年 · 颜色越亮当天完成得越多</span></div>' +
       '<div class="heatmap-wrap">' + heatmapSVG() + '</div>' +
@@ -927,9 +896,9 @@
 
       '<div class="card" style="grid-column:1/-1"><div class="card-head"><h3>使用说明</h3></div>' +
       '<p class="dim" style="font-size:12.5px;line-height:1.9">' +
-      '1. 打开「清单」，每科显示当前模块的主题，**学完一项就勾掉一项**，一天勾几项就是今天的成绩。<br>' +
-      '2. 勾选会自动记一条打卡；「记录」页能看到每天勾了什么，也能补记（忘了勾的时候）。<br>' +
-      '3. 一个模块勾完，会自动进入下一个模块；想调整计划就去「内容库」加模块、加主题。<br>' +
+      '1. 打开「内容库」，每个学科会自动展开当前模块，<b>学完一项就勾掉一项</b>，一天勾几项就是今天的成绩。<br>' +
+      '2. 勾选会自动记一条打卡；「统计」页里能看到每天的打卡明细，也能补记（忘了勾的时候）。<br>' +
+      '3. 一个模块勾完，会自动进入下一个模块；想调整计划就在内容库里加模块、加主题。<br>' +
       '4. 不用计时、不用开始/结束，学习过程本身不需要被秒表打断。' +
       '</p></div>' +
       '</div>'
@@ -939,16 +908,12 @@
   /* ============================ 路由 ============================ */
   const TITLES = {
     dashboard: '总览',
-    checklist: '今日清单',
-    records: '学习记录',
     content: '内容库',
-    stats: '数据统计',
+    stats: '统计',
     settings: '设置',
   };
   const VIEWS = {
     dashboard: viewDashboard,
-    checklist: viewChecklist,
-    records: viewRecords,
     content: viewContent,
     stats: viewStats,
     settings: viewSettings,
@@ -1288,7 +1253,8 @@
     state = normalize(loadState()) || seedState();
     openModules.clear();
     state.subjects.forEach(function (s) {
-      if (s.modules[0]) openModules.add(s.modules[0].id);
+      const cur = currentModule(s) || s.modules[0];
+      if (cur) openModules.add(cur.id);
     });
     render();
   }
@@ -1347,7 +1313,10 @@
     localStorage.removeItem(STORE_KEY);
     state = seedState();
     openModules.clear();
-    state.subjects.forEach((s) => s.modules[0] && openModules.add(s.modules[0].id));
+    state.subjects.forEach((s) => {
+      const cur = currentModule(s) || s.modules[0];
+      if (cur) openModules.add(cur.id);
+    });
     save();
     render();
     toast('已重置为初始课程');
@@ -1367,7 +1336,11 @@
         setView(el.dataset.view);
         break;
       case 'go-checklist':
-        setView('checklist');
+        setView('content');
+        break;
+      case 'toggle-records':
+        showAllRecords = !showAllRecords;
+        render();
         break;
       case 'go-content':
         setView('content');
@@ -1498,7 +1471,8 @@
 
     if (!state.subjects.length) state = seedState();
     state.subjects.forEach((s) => {
-      if (s.modules[0]) openModules.add(s.modules[0].id);
+      const cur = currentModule(s) || s.modules[0];
+      if (cur) openModules.add(cur.id);
     });
 
     document.addEventListener('click', onClick);

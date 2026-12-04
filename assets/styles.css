@@ -1844,3 +1844,20 @@ select {
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+/* ---------- 当前模块标记 ---------- */
+.module.current > .mod-head .mod-toggle {
+  color: #fff;
+}
+
+.cur-tag {
+  font-size: 9.5px;
+  line-height: 1.6;
+  color: var(--c);
+  border: 1px solid color-mix(in srgb, var(--c) 45%, transparent);
+  background: color-mix(in srgb, var(--c) 14%, transparent);
+  padding: 0 6px;
+  border-radius: 999px;
+  margin-left: 4px;
+  flex: none;
+}
