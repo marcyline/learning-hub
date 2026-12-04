@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#07090e" />
+    <link rel="manifest" href="manifest.webmanifest" />
+    <link rel="apple-touch-icon" href="assets/icon-180.png" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black" />
+    <meta name="apple-mobile-web-app-title" content="学习平台" />
+    <link
+      rel="icon"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%237c5cff'/%3E%3Ctext x='32' y='46' font-size='34' text-anchor='middle' fill='white' font-family='sans-serif'%3E%E5%AD%A6%3C/text%3E%3C/svg%3E"
+    />
+    <title>我的学习平台 · Study Hub</title>
+    <link rel="stylesheet" href="assets/styles.css" />
+  </head>
+  <body>
+    <div class="app">
+      <aside class="sidebar">
+        <div class="brand">
+          <span class="logo">学</span>
+          <div>
+            <strong>Study Hub</strong>
+            <small>我的学习平台</small>
+          </div>
+        </div>
+
+        <nav class="nav" id="nav">
+          <button data-action="nav" data-view="dashboard"><span class="ico">📊</span>总览</button>
+          <button data-action="nav" data-view="focus"><span class="ico">⏱️</span>专注</button>
+          <button data-action="nav" data-view="records"><span class="ico">🗂️</span>记录</button>
+          <button data-action="nav" data-view="content"><span class="ico">📚</span>内容库</button>
+          <button data-action="nav" data-view="stats"><span class="ico">📈</span>统计</button>
+          <button data-action="nav" data-view="settings"><span class="ico">⚙️</span>设置</button>
+        </nav>
+
+        <div class="side-foot">
+          <div class="streak-card">
+            <span class="fire">🔥</span>
+            <div>
+              <b id="side-streak">0</b> 天
+              <small>连续学习</small>
+            </div>
+          </div>
+          <p class="side-note">数据只保存在本机浏览器<br />重要数据记得在设置里导出备份</p>
+        </div>
+      </aside>
+
+      <main class="main">
+        <header class="topbar">
+          <div>
+            <p class="eyebrow" id="top-date"></p>
+            <h2 id="top-title">总览</h2>
+          </div>
+          <div class="top-actions">
+            <div class="today-pill">今日 <b id="top-today">0</b> 分钟</div>
+            <button class="btn btn-primary" data-action="open-record">＋ 补记学习</button>
+          </div>
+        </header>
+
+        <div id="view-root" class="view-root"></div>
+
+        <footer class="foot">Study Hub · 记录每一天的进步 · 数据保存在本地浏览器</footer>
+      </main>
+    </div>
+
+    <div id="modal-root"></div>
+    <div id="toast-root"></div>
+
+    <script src="assets/data.js"></script>
+    <script src="assets/app.js"></script>
+  </body>
+</html>
